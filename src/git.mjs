@@ -1,0 +1,62 @@
+// What changed in a project: compares two snapshots of git status.
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+
+const MAX_FILES = 1000;
+
+/** Output of a git command, or null when it fails. */
+function git(cwd, args) {
+  return new Promise((resolve) => {
+    execFile('git', ['-c', 'core.fsmonitor=false', '-C', cwd, ...args], {
+      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, encoding: 'utf8', timeout: 20000, maxBuffer: 64 * 1024 * 1024,
+    }, (err, stdout) => resolve(err ? null : stdout));
+  });
+}
+
+/** State of the working tree, or null when the folder is not under git. */
+export async function snapshot(root) {
+  const [head, status] = await Promise.all([
+    git(root, ['rev-parse', '--verify', '-q', 'HEAD']),
+    git(root, ['status', '--porcelain=v1', '-z', '-uall', '--no-renames']),
+  ]);
+  if (status === null) return null;
+  const files = new Map();
+  for (const entry of status.split('\0')) {
+    if (!entry) continue;
+    const name = entry.slice(3);
+    if (name.startsWith('.claude/worktrees/')) continue; // separate copies made by Claude Code
+    let stamp = 'gone';
+    try {
+      const st = fs.lstatSync(path.join(root, name));
+      stamp = `${st.mtimeMs}:${st.size}`; // a file that was already modified may be modified again
+    } catch { /* deleted */ }
+    files.set(name, `${entry.slice(0, 2)}:${stamp}`);
+  }
+  return { head: head?.trim() ?? null, files };
+}
+
+/** Sorted paths that differ between two snapshots, including files committed in between. */
+export async function changedFiles(root, before, after) {
+  if (!before || !after) return null;
+  const changed = new Set();
+  for (const [name, state] of after.files) if (before.files.get(name) !== state) changed.add(name);
+  for (const name of before.files.keys()) if (!after.files.has(name)) changed.add(name);
+  if (after.head && before.head !== after.head) {
+    const range = before.head ? ['diff', '--name-only', '-z', '--no-renames', before.head, after.head] : ['ls-tree', '-r', '--name-only', '-z', after.head];
+    for (const name of (await git(root, range) ?? '').split('\0')) if (name) changed.add(name);
+  }
+  return [...changed].sort().slice(0, MAX_FILES);
+}
+
+export async function listWorktrees(root) {
+  const out = await git(root, ['worktree', 'list', '--porcelain', '-z']);
+  return (out ?? '').split('\0').filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9));
+}
+
+/** Commit from which a new worktree was created: what it shares with the main copy. */
+export async function mergeBase(root, worktree) {
+  const [a, b] = await Promise.all([root, worktree].map((dir) => git(dir, ['rev-parse', '--verify', '-q', 'HEAD'])));
+  if (!a || !b) return null;
+  return (await git(root, ['merge-base', a.trim(), b.trim()]))?.trim() ?? null;
+}

@@ -100,7 +100,9 @@ function addToTotals(totals, run) {
 }
 
 export class Store {
-  constructor({ home, maxStoredRuns = 500, maxPromptPreviewChars = 240 }) {
+  /** onLost(run) is called when the worker of an unfinished run turns out to be dead. */
+  constructor({ home, maxStoredRuns = 500, maxPromptPreviewChars = 240, onLost = () => {} }) {
+    this.onLost = onLost;
     this.home = home;
     this.maxStoredRuns = maxStoredRuns;
     this.maxPromptPreviewChars = maxPromptPreviewChars;
@@ -153,7 +155,8 @@ export class Store {
    * Adds a queued run. With maxActive the limit is checked under the same lock,
    * so parallel callers cannot exceed it; returns null when the limit is reached.
    */
-  async createRun({ caller, target, mode = 'read', cwd, prompt, requested_model = null }, { maxActive = Infinity } = {}) {
+  async createRun(task, { maxActive = Infinity } = {}) {
+    const { caller, target, mode = 'read', cwd, prompt, requested_model = null, timeout_sec = null, use_worktree = false } = task;
     if (!TARGETS.includes(target)) throw new Error(`Unknown target: ${target}`);
     if (mode !== 'read' && mode !== 'write') throw new Error(`Unknown mode: ${mode}`);
     return this.#locked((index) => {
@@ -172,8 +175,13 @@ export class Store {
         project_name: path.basename(cwd),
         worker_pid: null,
         worker_started_at: null,
+        cli_pid: null,
+        cli_started_at: null,
         requested_model,
         actual_model: null,
+        timeout_sec,
+        use_worktree,
+        worktree_path: null,
         status: 'queued',
         started_at: now.toISOString(),
         updated_at: now.toISOString(),
@@ -188,7 +196,11 @@ export class Store {
         prompt,
         events: [],
         response: null,
+        warnings: [],
         error: null,
+        error_code: null,
+        cancel_requested_at: null,
+        cancel_reason: null,
         exit_code: null,
         session_id: null,
       };
@@ -262,7 +274,10 @@ export class Store {
         delete index.runs[summary.job_id];
         continue;
       }
-      this.#apply(index, run, { status: 'lost', error: 'The worker process disappeared before the task finished.' });
+      this.onLost(run);
+      this.#apply(index, run, run.cancel_requested_at
+        ? { status: 'cancelled', error: run.cancel_reason ?? 'Cancelled.' }
+        : { status: 'lost', error_code: 'lost', error: 'The worker process disappeared before the task finished.' });
       lost.push(run.job_id);
     }
     return lost;
@@ -277,7 +292,7 @@ export class Store {
       const file = this.#runFile(summary.job_id);
       fs.renameSync(file, `${file}.damaged`);
       const { counted, prompt_preview, last_event, ...known } = summary;
-      return { ...known, usage_raw: null, changed_files: null, prompt: prompt_preview, events: [], response: null };
+      return { ...known, usage_raw: null, changed_files: null, warnings: [], prompt: prompt_preview, events: [], response: null };
     }
   }
 
@@ -301,7 +316,7 @@ export class Store {
   }
 
   #summary(run) {
-    const { prompt, events, response, usage_raw, changed_files, error, ...rest } = run;
+    const { prompt, events, response, usage_raw, changed_files, warnings, error, ...rest } = run;
     const text = typeof prompt === 'string' ? prompt : '';
     const chars = [...text.slice(0, this.maxPromptPreviewChars * 2 + 2)];
     const cut = chars.length > this.maxPromptPreviewChars;

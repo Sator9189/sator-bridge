@@ -6,3 +6,7 @@
 - Recorded sanitized CLI output fixtures for Claude Code, Codex and Antigravity.
 - Added configuration loading and CLI discovery.
 - Added the run store: atomic records, dashboard state, totals, rotation and cross-process locks.
+- Added adapters for Claude Code, Codex and Antigravity with common telemetry and error diagnosis.
+- Added background workers: tasks survive the chat that started them, can be cancelled from anywhere and stop on a timeout.
+- Added safety rules: loop protection, one writer per project, clean environment, masked secrets, checked secret protection for Codex.
+- Added the commands `run`, `check`, `list` and `cancel`.

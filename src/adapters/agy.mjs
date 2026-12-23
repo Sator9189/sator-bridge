@@ -1,0 +1,80 @@
+// Antigravity: agy -p with stream-json output.
+import { diagnose, makeTokens, noResult, parseJson, sumTokens, toolSummary } from './common.mjs';
+
+export const supportsWorktree = false;
+
+// The prompt is a command line argument here, and Linux limits one argument to 128 KiB.
+export const maxPromptBytes = 100_000;
+
+export function buildCommand({ mode, model, prompt, timeoutSec }) {
+  const args = [
+    '--mode', mode === 'write' ? 'accept-edits' : 'plan',
+    '--no-server', // a shared server would break the chain of parent processes
+    '--settings', JSON.stringify({ permissions: { deny: ['mcp(sator-bridge/*)'] } }),
+    '--output-format', 'stream-json',
+    '--print-timeout', `${timeoutSec + 30}s`, // a fallback: the worker stops the task earlier
+  ];
+  if (model) args.push('--model', model);
+  args.push('-p', prompt);
+  return { args, input: null };
+}
+
+const fromUsage = (u) => makeTokens({
+  input_uncached: u?.input_tokens, cache_read: u?.cache_read_tokens, output: u?.output_tokens, thinking: u?.thinking_tokens,
+});
+
+export function createParser({ cwd, onEvent = () => {} } = {}) {
+  // The CLI does not report the model, so actual_model stays null.
+  const s = { session_id: null, actual_model: null, steps: 0 };
+  const seenSteps = new Set();
+  const usageBySteps = new Map();
+  let result = null;
+
+  function onLine(line) {
+    const e = parseJson(line);
+    if (!e) return;
+    if (e.conversation_id) s.session_id = e.conversation_id;
+    if (e.event === 'result') result = e.result ?? null;
+    else if (e.event === 'step_update' && e.step_update) {
+      const u = e.step_update;
+      if (u.usage) usageBySteps.set(u.step_index, u.usage);
+      if (u.step_type === 'tool' && !seenSteps.has(u.step_index)) {
+        seenSteps.add(u.step_index);
+        s.steps++;
+        onEvent({ kind: 'step', summary: toolSummary(u.tool_name, u.tool_info?.parameters, cwd) });
+      }
+    }
+  }
+
+  function finish(exit) {
+    const base = { ...s, turns: null, response: null, tokens: null, usage_raw: null, telemetry_partial: true, warnings: [], error: null, error_code: null };
+    if (!result) {
+      if (usageBySteps.size) base.tokens = sumTokens([...usageBySteps.values()].map(fromUsage));
+      return { ...base, ...noResult('antigravity', exit) };
+    }
+    if (result.conversation_id) base.session_id = result.conversation_id;
+    base.turns = result.num_turns ?? null;
+    base.response = result.response || null;
+    if (result.usage) {
+      base.tokens = fromUsage(result.usage);
+      base.usage_raw = result.usage;
+      base.telemetry_partial = false;
+    }
+    const denied = [...new Set((result.denied_actions ?? []).map((d) => d.display_name ?? d.action))];
+    if (denied.length) base.warnings.push(`Antigravity was denied: ${denied.join(', ')}.`);
+
+    if (result.status !== 'SUCCESS') {
+      Object.assign(base, diagnose('antigravity', result.error || `Antigravity ended with status ${result.status}.`));
+    } else if (exit.exitCode !== 0) {
+      Object.assign(base, diagnose('antigravity', `The CLI exited with code ${exit.exitCode}. ${exit.stderr ?? ''}`));
+    } else if (!base.response?.trim()) {
+      // agy reports SUCCESS even when a denied action ended the task without an answer.
+      Object.assign(base, denied.length
+        ? { error_code: 'denied', error: `Antigravity stopped without an answer after a denied action: ${denied.join(', ')}.` }
+        : { error_code: 'empty', error: 'Antigravity finished without an answer.' });
+    }
+    return base;
+  }
+
+  return { onLine, finish, state: s };
+}

@@ -1,0 +1,108 @@
+#!/usr/bin/env node
+// Command line entry point.
+import fs from 'node:fs';
+import { parseArgs } from 'node:util';
+import { ConfigError } from '../src/config.mjs';
+import { assertNotNested, GuardError } from '../src/guards.mjs';
+import { isFinished, Runner } from '../src/runner.mjs';
+import { runWorker } from '../src/worker.mjs';
+
+const HELP = `Usage:
+  sator-bridge run --target <claude|codex|agy> --prompt <text> [options]
+  sator-bridge check <job_id> [--wait <sec>] [--json]
+  sator-bridge list [--limit <n>] [--status <status>] [--target <name>] [--json]
+  sator-bridge cancel <job_id> [--reason <text>]
+
+Options of run:
+  --mode <read|write>   read is the default
+  --cwd <folder>        project folder, the current one by default
+  --model <name>        model of the target CLI
+  --timeout <sec>       stop the task after this time
+  --worktree            work in a separate git worktree (claude, codex)
+  --prompt-file <file>  read the prompt from a file, "-" means standard input
+  --background          print the job id and do not wait
+  --json                print the whole record`;
+
+const string = { type: 'string' };
+const boolean = { type: 'boolean' };
+const targetName = (name) => (name === 'agy' ? 'antigravity' : name);
+
+function integer(value, name) {
+  if (value === undefined) return undefined;
+  if (!/^\d+$/.test(value)) throw new GuardError('bad_input', `--${name} must be a whole number.`);
+  return Number(value);
+}
+
+function print(run, json) {
+  if (json) {
+    console.log(JSON.stringify(run, null, 2));
+    return;
+  }
+  const parts = [run.job_id, run.target, run.status];
+  if (run.duration_ms !== null) parts.push(`${(run.duration_ms / 1000).toFixed(1)} s`);
+  parts.push(`steps ${run.steps}`);
+  if (run.tokens) parts.push(`tokens ${run.tokens.total}${run.telemetry_partial ? '+' : ''}`);
+  console.error(parts.join(' | '));
+  for (const warning of run.warnings ?? []) console.error(`Warning: ${warning}`);
+  if (run.worktree_path) console.error(`Worktree: ${run.worktree_path}`);
+  if (run.changed_files?.length) console.error(`Changed: ${run.changed_files.join(', ')}`);
+  if (run.error) console.error(`Error: ${run.error}`);
+  if (run.response) console.log(run.response);
+}
+
+async function main([command, ...args]) {
+  if (command === 'worker') return runWorker(args[0]);
+  if (!command || command === 'help' || command === '--help') {
+    console.log(HELP);
+    return undefined;
+  }
+  const options = {
+    run: { target: string, prompt: string, 'prompt-file': string, mode: string, cwd: string, model: string, timeout: string, worktree: boolean, background: boolean, json: boolean, caller: string },
+    check: { wait: string, json: boolean },
+    list: { limit: string, status: string, target: string, json: boolean },
+    cancel: { reason: string, json: boolean },
+  }[command];
+  if (!options) throw new GuardError('bad_input', `Unknown command "${command}".\n\n${HELP}`);
+  const { values, positionals } = parseArgs({ args, options, allowPositionals: true });
+  if (command === 'run') assertNotNested(); // before anything is created on disk
+  const runner = new Runner();
+  for (const warning of runner.config.warnings) console.error(`Warning: ${warning}`);
+
+  if (command === 'run') {
+    const source = values['prompt-file'];
+    const run = await runner.startTask({
+      caller: values.caller ?? 'user',
+      target: targetName(values.target),
+      mode: values.mode,
+      prompt: source ? fs.readFileSync(source === '-' ? 0 : source, 'utf8') : values.prompt,
+      cwd: values.cwd ? fs.realpathSync(values.cwd) : process.cwd(),
+      model: values.model ?? null,
+      timeout_sec: integer(values.timeout, 'timeout'),
+      use_worktree: values.worktree ?? false,
+    });
+    if (values.background) {
+      console.log(run.job_id);
+      return undefined;
+    }
+    const last = await runner.waitForTask(run.job_id, 7 * 86400);
+    print(last, values.json);
+    process.exitCode = last.status === 'completed' ? 0 : 1;
+  } else if (command === 'check') {
+    print(await runner.waitForTask(positionals[0], integer(values.wait, 'wait') ?? 0), values.json);
+  } else if (command === 'list') {
+    const runs = await runner.listTasks({ limit: integer(values.limit, 'limit'), status: values.status, target: targetName(values.target) });
+    if (values.json) console.log(JSON.stringify(runs, null, 2));
+    else for (const r of runs) console.log([r.job_id, r.status, `${r.caller} > ${r.target}`, r.mode, r.project_name, r.prompt_preview.replace(/\s+/g, ' ').slice(0, 60)].join(' | '));
+  } else if (command === 'cancel') {
+    const { run, cancelled } = await runner.cancelTask(positionals[0], values.reason);
+    console.log(cancelled ? `${run.job_id} is cancelled.` : `${run.job_id} was not cancelled, its status is ${run.status}.`);
+    if (!cancelled && !isFinished(run)) process.exitCode = 1;
+  }
+  return undefined;
+}
+
+main(process.argv.slice(2)).catch((err) => {
+  const expected = err instanceof GuardError || err instanceof ConfigError || err.code?.startsWith?.('ERR_PARSE_ARGS');
+  console.error(expected ? `Error: ${err.message}` : err);
+  process.exitCode = 1;
+});

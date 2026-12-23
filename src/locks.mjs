@@ -21,7 +21,7 @@ export function processStartedAt(pid) {
   }
 }
 
-function pidExists(pid) {
+export function pidExists(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
@@ -82,6 +82,12 @@ function isHeld(holder) {
   // A PID cannot realistically be reused this fast, so skip the slower ps check while waiting.
   if (Date.now() - Date.parse(holder.created_at) < FRESH_LOCK_MS) return pidExists(holder.pid);
   return isSameProcess(holder.pid, holder.started_at);
+}
+
+/** The content of the lock when its owner is alive, otherwise null. */
+export function liveHolder(file) {
+  const holder = readLock(file);
+  return holder && isHeld(holder) ? holder : null;
 }
 
 /** Removes a lock whose owner is gone. Takeovers are serialized, so a fresh lock is never removed. */
