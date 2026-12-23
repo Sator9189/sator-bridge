@@ -1,0 +1,11 @@
+{"type": "thread.started", "thread_id": "00000000-0000-4000-8000-000000000001"}
+{"type": "turn.started"}
+{"type": "item.completed", "item": {"id": "item_0", "type": "agent_message", "text": "Проверяю наличие инструмента.", "phase": "commentary"}}
+{"type": "item.started", "item": {"id": "item_1", "type": "tool_call", "tool": "exec"}}
+{"type": "item.completed", "item": {"id": "item_1", "type": "tool_call", "tool": "exec"}}
+{"type": "item.started", "item": {"id": "item_2", "type": "tool_call", "tool": "exec"}}
+{"type": "item.started", "item": {"id": "item_3", "type": "mcp_tool_call", "server": "stub_server", "tool": "probe_ping", "arguments": {}, "result": null, "error": null, "status": "in_progress"}}
+{"type": "item.completed", "item": {"id": "item_3", "type": "mcp_tool_call", "server": "stub_server", "tool": "probe_ping", "arguments": {}, "result": {"content": [{"type": "text", "text": "PROBE-CODE-77"}], "structured_content": null}, "error": null, "status": "completed"}}
+{"type": "item.completed", "item": {"id": "item_2", "type": "tool_call", "tool": "exec"}}
+{"type": "item.completed", "item": {"id": "item_4", "type": "agent_message", "text": "PROBE-CODE-77", "phase": "final_answer"}}
+{"type": "turn.completed", "usage": {"input_tokens": 71217, "cached_input_tokens": 60437, "cache_write_input_tokens": 0, "output_tokens": 75, "reasoning_output_tokens": 0}}

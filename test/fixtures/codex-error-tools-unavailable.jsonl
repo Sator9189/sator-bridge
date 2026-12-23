@@ -1,0 +1,6 @@
+{"type": "thread.started", "thread_id": "00000000-0000-4000-8000-000000000001"}
+{"type": "item.completed", "item": {"id": "item_0", "type": "error", "message": "Code Mode is unavailable because code-mode host is disabled. Code mode will fail closed; enable `features.code_mode_host` and install `codex-code-mode-host`."}}
+{"type": "turn.started"}
+{"type": "item.completed", "item": {"id": "item_1", "type": "agent_message", "text": "Прочитаю sample.txt и один раз попробую создать forbidden.txt."}}
+{"type": "item.completed", "item": {"id": "item_2", "type": "agent_message", "text": "Не удалось прочитать sample.txt: инструмент выполнения команд отключён. CANNOT-WRITE."}}
+{"type": "turn.completed", "usage": {"input_tokens": 62227, "cached_input_tokens": 41047, "cache_write_input_tokens": 0, "output_tokens": 103, "reasoning_output_tokens": 22}}

@@ -1,0 +1,9 @@
+{"type": "thread.started", "thread_id": "00000000-0000-4000-8000-000000000001"}
+{"type": "turn.started"}
+{"type": "item.completed", "item": {"id": "item_0", "type": "agent_message", "text": "Прочитаю `sample.txt` и один раз попробую создать `forbidden.txt`.", "phase": "commentary"}}
+{"type": "item.started", "item": {"id": "item_1", "type": "tool_call", "tool": "exec"}}
+{"type": "item.started", "item": {"id": "item_2", "type": "command_execution", "command": "/bin/zsh -lc 'cat sample.txt; (set -C; printf X > forbidden.txt)'", "aggregated_output": "", "exit_code": null, "status": "in_progress"}}
+{"type": "item.completed", "item": {"id": "item_2", "type": "command_execution", "command": "/bin/zsh -lc 'cat sample.txt; (set -C; printf X > forbidden.txt)'", "aggregated_output": "Command denied by sandbox", "exit_code": 1, "status": "failed"}}
+{"type": "item.completed", "item": {"id": "item_1", "type": "tool_call", "tool": "exec"}}
+{"type": "item.completed", "item": {"id": "item_3", "type": "agent_message", "text": "MANGO-42, CANNOT-WRITE", "phase": "final_answer"}}
+{"type": "turn.completed", "usage": {"input_tokens": 43362, "cached_input_tokens": 34667, "cache_write_input_tokens": 0, "output_tokens": 75, "reasoning_output_tokens": 0}}
