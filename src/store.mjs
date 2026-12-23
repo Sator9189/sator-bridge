@@ -257,7 +257,7 @@ export class Store {
         ? isSameProcess(summary.worker_pid, summary.worker_started_at)
         : Date.now() - Date.parse(summary.started_at) < QUEUED_MAX_AGE_MS;
       if (alive) continue;
-      const run = this.readRun(summary.job_id);
+      const run = this.#readOrRestore(summary);
       if (!run) {
         delete index.runs[summary.job_id];
         continue;
@@ -266,6 +266,19 @@ export class Store {
       lost.push(run.job_id);
     }
     return lost;
+  }
+
+  /** A damaged record is set aside and replaced by what the index knows, so it cannot block other runs. */
+  #readOrRestore(summary) {
+    try {
+      return this.readRun(summary.job_id);
+    } catch (err) {
+      if (!(err instanceof SyntaxError)) throw err;
+      const file = this.#runFile(summary.job_id);
+      fs.renameSync(file, `${file}.damaged`);
+      const { counted, prompt_preview, last_event, ...known } = summary;
+      return { ...known, usage_raw: null, changed_files: null, prompt: prompt_preview, events: [], response: null };
+    }
   }
 
   #save(index, run) {
@@ -306,25 +319,39 @@ export class Store {
     ));
   }
 
+  /**
+   * Returns { index } or { missing } or { damaged }. Any other problem is thrown: rebuilding after
+   * a temporary read error, or over a newer format, would destroy the totals.
+   */
+  #parseIndex() {
+    let text;
+    try {
+      text = fs.readFileSync(this.indexFile, 'utf8');
+    } catch (err) {
+      if (err.code === 'ENOENT') return { missing: true };
+      throw err;
+    }
+    let index;
+    try {
+      index = JSON.parse(text);
+    } catch {
+      return { damaged: true };
+    }
+    if (index?.schema_version > SCHEMA_VERSION) {
+      throw new Error(`${this.indexFile} was written by a newer version of sator-bridge. Please update.`);
+    }
+    return index?.schema_version === SCHEMA_VERSION && index.runs && index.totals ? { index } : { damaged: true };
+  }
+
   /** Read-only view for callers outside the lock. */
   #readIndex() {
-    try {
-      const index = JSON.parse(fs.readFileSync(this.indexFile, 'utf8'));
-      if (index?.schema_version === SCHEMA_VERSION && index.runs && index.totals) return index;
-    } catch { /* missing or damaged: rebuilt by the next writer */ }
-    return this.#rebuildIndex(false);
+    return this.#parseIndex().index ?? this.#rebuildIndex();
   }
 
   #loadIndexForWrite() {
-    let index;
-    try {
-      index = JSON.parse(fs.readFileSync(this.indexFile, 'utf8'));
-      if (index?.schema_version !== SCHEMA_VERSION || !index.runs || !index.totals) throw new Error('unexpected format');
-    } catch (err) {
-      const existed = err.code !== 'ENOENT';
-      if (existed) fs.renameSync(this.indexFile, `${this.indexFile}.damaged-${Date.now()}`);
-      return this.#rebuildIndex(existed);
-    }
+    const { index, damaged } = this.#parseIndex();
+    if (damaged) fs.renameSync(this.indexFile, `${this.indexFile}.damaged-${Date.now()}`);
+    if (!index) return this.#rebuildIndex();
     // Catch up with a writer that died between the record and the index.
     const ids = this.#idsOnDisk();
     for (const id of ids) {
@@ -349,10 +376,11 @@ export class Store {
     } catch { /* a damaged record must not block the others */ }
   }
 
-  #rebuildIndex(partial) {
+  #rebuildIndex() {
     const index = emptyIndex();
-    index.totals_partial = partial; // totals of rotated runs are gone
-    for (const id of this.#idsOnDisk()) this.#registerFromDisk(index, id);
+    const ids = this.#idsOnDisk();
+    index.totals_partial = ids.size > 0; // runs rotated earlier can no longer be counted
+    for (const id of ids) this.#registerFromDisk(index, id);
     return index;
   }
 

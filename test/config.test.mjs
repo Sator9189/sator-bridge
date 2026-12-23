@@ -25,6 +25,7 @@ test('bridge home: default, override and ~', () => {
   assert.equal(bridgeHome({ HOME: '/h' }), '/h/.sator-bridge');
   assert.equal(bridgeHome({ HOME: '/h', SATOR_BRIDGE_HOME: '/x/y' }), '/x/y');
   assert.equal(bridgeHome({ HOME: '/h', SATOR_BRIDGE_HOME: '~/z' }), '/h/z');
+  assert.throws(() => bridgeHome({ HOME: '/h', SATOR_BRIDGE_HOME: 'data' }), ConfigError);
 });
 
 test('config: defaults without a file', (t) => {
@@ -42,6 +43,12 @@ test('config: overrides are merged, unknown keys only warn', (t) => {
   assert.equal(config.maxConcurrentRuns, DEFAULTS.maxConcurrentRuns);
   assert.deepEqual(config.targets.codex, { enabled: false, bin: '/h/c', allowApiKey: false });
   assert.equal(config.warnings.length, 3);
+});
+
+test('config: a lower maximum also lowers the untouched default timeout', (t) => {
+  const home = tempDir(t);
+  writeConfig(home, { maxTimeoutSec: 600 });
+  assert.equal(loadConfig({ home }).defaultTimeoutSec, 600);
 });
 
 test('config: bad values are rejected with the file name', (t) => {
@@ -92,6 +99,16 @@ test('binary: a Codex build without its helper is skipped, or used with a warnin
   const only = findBinary('codex', { env, dirs: [], extra: [] });
   assert.equal(only.found, true);
   assert.match(only.warning, /codex-code-mode-host/);
+});
+
+test('binary: the npm launcher of Codex gives no false warning', (t) => {
+  const dir = tempDir(t);
+  const launcher = executable(path.join(dir, 'pkg', 'bin', 'codex.js'));
+  fs.mkdirSync(path.join(dir, 'bin'));
+  fs.symlinkSync(launcher, path.join(dir, 'bin', 'codex'));
+  const result = findBinary('codex', { env: { PATH: path.join(dir, 'bin') }, dirs: [], extra: [] });
+  assert.equal(result.path, path.join(dir, 'bin', 'codex'));
+  assert.equal(result.warning, null);
 });
 
 test('binary: config override is used and never silently replaced', (t) => {

@@ -192,6 +192,46 @@ test('store: a damaged index is set aside and rebuilt', async (t) => {
   assert.ok(fs.readdirSync(store.home).some((f) => f.startsWith('index.json.damaged-')));
 });
 
+test('store: totals survive a read error, a newer format is left alone', { skip: process.getuid?.() === 0 }, async (t) => {
+  const store = new Store({ home: tempHome(t), maxStoredRuns: 2 });
+  for (let i = 0; i < 5; i++) await finished(store);
+  fs.chmodSync(store.indexFile, 0);
+  await assert.rejects(store.createRun(TASK), { code: 'EACCES' });
+  assert.throws(() => store.totals(), { code: 'EACCES' });
+  fs.chmodSync(store.indexFile, 0o600);
+  assert.equal(store.totals().all.runs, 5);
+
+  const newer = JSON.stringify({ ...JSON.parse(fs.readFileSync(store.indexFile, 'utf8')), schema_version: 99 });
+  fs.writeFileSync(store.indexFile, newer);
+  await assert.rejects(store.createRun(TASK), /newer version/);
+  assert.equal(fs.readFileSync(store.indexFile, 'utf8'), newer);
+});
+
+test('store: a missing index is rebuilt and marked as partial', async (t) => {
+  const store = new Store({ home: tempHome(t), maxStoredRuns: 2 });
+  assert.equal((await store.reconcile()).length, 0);
+  assert.equal(readState(store).totals_partial, false, 'a new store is complete');
+  for (let i = 0; i < 4; i++) await finished(store);
+  fs.rmSync(store.indexFile);
+  await store.reconcile();
+  assert.equal(readState(store).totals_partial, true);
+  assert.equal(store.totals().all.runs, 2);
+});
+
+test('store: a damaged record of a dead run does not block new runs', async (t) => {
+  const store = new Store({ home: tempHome(t) });
+  const run = await store.createRun(TASK);
+  await store.updateRun(run.job_id, { status: 'running', worker_pid: await deadPid() });
+  const file = path.join(store.runsDir, `${run.job_id}.json`);
+  fs.writeFileSync(file, '{"job');
+  assert.ok(await store.createRun(TASK));
+  const restored = store.readRun(run.job_id);
+  assert.equal(restored.status, 'lost');
+  assert.equal(restored.prompt, TASK.prompt);
+  assert.ok(fs.existsSync(`${file}.damaged`));
+  assert.equal(store.totals().all.runs, 1);
+});
+
 test('store: runs without a living worker become lost', async (t) => {
   const store = new Store({ home: tempHome(t) });
   const [dead, reused, alive, fresh] = [await store.createRun(TASK), await store.createRun(TASK), await store.createRun(TASK), await store.createRun(TASK)];
@@ -244,7 +284,11 @@ test('locks: identity, exclusivity and timeout', async (t) => {
   fs.mkdirSync(home);
   const file = path.join(home, 'a.lock');
   assert.equal(processStartedAt(await deadPid()), null);
-  assert.equal(isSameProcess(process.pid, selfIdentity().started_at), true);
+  const own = selfIdentity().started_at;
+  const shifted = (ms) => new Date(Date.parse(`${own} UTC`) + ms).toUTCString().replace(' GMT', '');
+  assert.equal(isSameProcess(process.pid, own), true);
+  assert.equal(isSameProcess(process.pid, shifted(1000)), true);
+  assert.equal(isSameProcess(process.pid, shifted(60_000)), false);
   const first = tryLock(file, { info: { job_id: 'j1' } });
   assert.equal(first.ok, true);
   const second = tryLock(file);

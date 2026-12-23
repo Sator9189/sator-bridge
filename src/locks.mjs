@@ -37,7 +37,12 @@ export function isSameProcess(pid, startedAt) {
   if (!startedAt) return true;
   const actual = processStartedAt(pid);
   // ps may be unavailable in a sandbox: an existing PID then counts as the same process.
-  return actual === null ? pidExists(pid) : actual === startedAt;
+  return actual === null ? pidExists(pid) : sameStart(actual, startedAt);
+}
+
+/** On Linux ps derives the start time from the uptime, so it may shift by a second. */
+function sameStart(a, b) {
+  return a === b || Math.abs(Date.parse(`${a} UTC`) - Date.parse(`${b} UTC`)) <= 2000;
 }
 
 let self;

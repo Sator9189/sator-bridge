@@ -51,7 +51,11 @@ export function expandHome(p, env = process.env) {
 
 export function bridgeHome(env = process.env) {
   const custom = env.SATOR_BRIDGE_HOME;
-  return custom ? path.resolve(expandHome(custom, env)) : path.join(homeDir(env), '.sator-bridge');
+  if (!custom) return path.join(homeDir(env), '.sator-bridge');
+  const dir = expandHome(custom, env);
+  // A relative path would mean a different history for every folder an agent starts in.
+  if (!path.isAbsolute(dir)) throw new ConfigError('SATOR_BRIDGE_HOME must be an absolute path');
+  return path.resolve(dir);
 }
 
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -88,6 +92,9 @@ export function loadConfig({ env = process.env, home = bridgeHome(env) } = {}) {
       throw new ConfigError(`"${key}" in ${file} must be an integer from ${min} to ${max}`);
     }
     config[key] = value;
+  }
+  if (user.defaultTimeoutSec === undefined) {
+    config.defaultTimeoutSec = Math.min(config.defaultTimeoutSec, config.maxTimeoutSec);
   }
   if (config.defaultTimeoutSec > config.maxTimeoutSec) {
     throw new ConfigError(`"defaultTimeoutSec" in ${file} is larger than "maxTimeoutSec"`);
@@ -136,10 +143,13 @@ function isExecutableFile(file) {
 /**
  * Codex runs its file and shell tools through a helper that sits next to the real binary.
  * Without it every tool call fails while the process still exits with code 0.
+ * The npm package starts from a codex.js launcher and keeps the real binary elsewhere: not checked.
  */
 function missingHelper(target, file) {
   if (target !== 'codex') return null;
-  const helper = path.join(path.dirname(fs.realpathSync(file)), 'codex-code-mode-host');
+  const real = fs.realpathSync(file);
+  if (path.extname(real) === '.js') return null;
+  const helper = path.join(path.dirname(real), 'codex-code-mode-host');
   return isExecutableFile(helper) ? null : helper;
 }
 
