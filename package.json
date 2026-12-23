@@ -1,0 +1,12 @@
+{
+  "name": "sator-bridge",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Local bridge that lets Claude Code, Codex and Antigravity delegate tasks to each other through their official CLIs.",
+  "type": "module",
+  "bin": { "sator-bridge": "./bin/sator-bridge.mjs" },
+  "engines": { "node": ">=22" },
+  "scripts": { "test": "node --test" },
+  "license": "MIT",
+  "dependencies": {}
+}
