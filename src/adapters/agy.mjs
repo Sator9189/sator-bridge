@@ -1,22 +1,27 @@
 // Antigravity: agy -p with stream-json output.
 import { diagnose, makeTokens, noResult, parseJson, sumTokens, toolSummary } from './common.mjs';
+import { findSecretFiles, secretHomePaths } from './secret-files.mjs';
 
 export const supportsWorktree = false;
 
 // The prompt is a command line argument here, and Linux limits one argument to 128 KiB.
 export const maxPromptBytes = 100_000;
 
-export function buildCommand({ mode, model, prompt, timeoutSec }) {
+export function buildCommand({ mode, cwd, model, prompt, timeoutSec, home }) {
+  // agy understands exact paths and folders but no masks, so the files are looked up before the start.
+  const secrets = findSecretFiles(cwd);
+  const deny = ['mcp(sator-bridge/*)', ...[...secretHomePaths(home), ...secrets.found].map((p) => `read_file(${p})`)];
   const args = [
     '--mode', mode === 'write' ? 'accept-edits' : 'plan',
     '--no-server', // a shared server would break the chain of parent processes
-    '--settings', JSON.stringify({ permissions: { deny: ['mcp(sator-bridge/*)'] } }),
+    '--settings', JSON.stringify({ permissions: { deny } }),
     '--output-format', 'stream-json',
     '--print-timeout', `${timeoutSec + 30}s`, // a fallback: the worker stops the task earlier
   ];
   if (model) args.push('--model', model);
   args.push('-p', prompt);
-  return { args, input: null };
+  const warnings = secrets.complete ? [] : ['The project is too large to find all its secret files, so some of them were not hidden from Antigravity.'];
+  return { args, input: null, warnings };
 }
 
 const fromUsage = (u) => makeTokens({

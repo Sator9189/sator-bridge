@@ -20,13 +20,17 @@ const CANCEL_WAIT_SEC = 12;
 export const isFinished = (run) => FINAL_STATUSES.includes(run.status);
 
 export function openStore(config) {
-  return new Store({
+  const store = new Store({
     home: config.home,
     maxStoredRuns: config.maxStoredRuns,
     maxPromptPreviewChars: config.maxPromptPreviewChars,
     // Without its worker nobody would stop the CLI, and it could go on changing files.
-    onLost: (run) => killOrphan(run.cli_pid, run.cli_started_at),
+    onLost: (run) => {
+      killOrphan(run.cli_pid, run.cli_started_at);
+      fs.rmSync(promptFile(store, run.job_id), { force: true });
+    },
   });
+  return store;
 }
 
 /** The original prompt for the worker. The record keeps only a copy with masked secrets. */
@@ -79,14 +83,19 @@ export class Runner {
     if (!run) {
       throw new GuardError('limit', `${this.config.maxConcurrentRuns} tasks are already running. Wait for one of them or cancel it.`);
     }
+    let pid;
     try {
       fs.writeFileSync(promptFile(this.store, run.job_id), fullPrompt, { mode: 0o600, flag: 'wx' });
-      const pid = await this.#spawnWorker(run.job_id);
-      return (await this.store.updateRun(run.job_id, { worker_pid: pid, worker_started_at: processStartedAt(pid) })).run;
+      pid = await this.#spawnWorker(run.job_id);
     } catch (err) {
       fs.rmSync(promptFile(this.store, run.job_id), { force: true });
       await this.store.updateRun(run.job_id, { status: 'failed', error_code: 'internal', error: `Could not start the worker: ${err.message}` });
       throw err;
+    }
+    try {
+      return (await this.store.updateRun(run.job_id, { worker_pid: pid, worker_started_at: processStartedAt(pid) })).run;
+    } catch {
+      return run; // from here on the task belongs to the worker, and it stores its PID itself
     }
   }
 
@@ -123,6 +132,9 @@ export class Runner {
           await this.store.reconcile();
           return this.getTask(id);
         }
+      } else if (Date.now() >= nextReconcile) { // a worker that never reported gives up its place after a minute
+        nextReconcile = Date.now() + RECONCILE_EVERY_MS;
+        await this.store.reconcile();
       }
       const left = deadline - Date.now();
       if (left <= 0 || signal?.aborted) return run;

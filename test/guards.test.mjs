@@ -3,11 +3,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import {
   acquireWriteLock, assertNotNested, assertTarget, childEnv, findWriter, projectRoot, redactSecrets, resolveCwd,
 } from '../src/guards.mjs';
+import { snapshot } from '../src/git.mjs';
 import { processTable } from '../src/process.mjs';
 
 function tempDir(t) {
@@ -154,4 +155,21 @@ test('secrets: known formats are masked, ordinary text is not', () => {
     assert.equal(redactSecrets(text), text);
   }
   assert.equal(redactSecrets(null), null);
+});
+
+test('git: variables of a surrounding git hook do not redirect the bridge to another repository', async (t) => {
+  const dir = tempDir(t);
+  const [mine, other] = ['mine', 'other'].map((name) => mkdir(dir, name));
+  for (const cwd of [mine, other]) execFileSync('git', ['init', '-q'], { cwd });
+  fs.writeFileSync(path.join(mine, 'a.txt'), '');
+  process.env.GIT_DIR = path.join(other, '.git');
+  process.env.GIT_WORK_TREE = other;
+  t.after(() => {
+    delete process.env.GIT_DIR;
+    delete process.env.GIT_WORK_TREE;
+  });
+  assert.deepEqual([...(await snapshot(mine)).files.keys()], ['a.txt']);
+  const env = childEnv({ env: { GIT_DIR: 'x', GIT_WORK_TREE: 'x', GIT_AUTHOR_NAME: 'n' }, caller: 'codex', target: 'claude' });
+  assert.equal(env.GIT_DIR ?? env.GIT_WORK_TREE, undefined);
+  assert.equal(env.GIT_AUTHOR_NAME, 'n');
 });

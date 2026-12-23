@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { ADAPTERS, withPreamble } from '../src/adapters/index.mjs';
+import { findSecretFiles } from '../src/adapters/secret-files.mjs';
 
 const OK = { outcome: 'exited', exitCode: 0, signal: null, stderr: '' };
 const fixture = (name) => fs.readFileSync(new URL(`./fixtures/${name}.jsonl`, import.meta.url), 'utf8').split('\n');
@@ -40,6 +43,28 @@ test('commands: no bypass flags, the bridge is off, the prompt is hidden where p
   assert.ok(agy.includes('--no-server') && agy.includes('plan') && agy.some((a) => a.includes('mcp(sator-bridge/*)')));
   assert.ok(command('claude', { mode: 'write', useWorktree: true }).args.includes('--worktree'));
   assert.match(withPreamble('X', { mode: 'read' }), /read-only[\s\S]*Task:\nX$/);
+});
+
+test('commands: every CLI gets rules against reading secrets', (t) => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sator secrets тест-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const sub of ['deep/er', 'node_modules/x', 'id_rsa_dir']) fs.mkdirSync(path.join(dir, sub), { recursive: true });
+  for (const name of ['a.txt', 'environment.md', 'deep/er/Probe.PEM', 'deep/.env.local', 'node_modules/x/b.key', 'secrets.yml']) {
+    fs.writeFileSync(path.join(dir, name), '');
+  }
+  const settings = (args) => JSON.parse(args[args.indexOf('--settings') + 1]).permissions.deny;
+
+  for (const mode of ['read', 'write']) {
+    const claude = settings(command('claude', { mode }).args);
+    assert.ok(claude.includes('Read(//**/*.pem)') && claude.includes('Read(//**/.env)') && claude.includes('Read(~/.ssh/**)'));
+
+    const agy = command('antigravity', { mode, cwd: dir, home: '/h' });
+    const inside = settings(agy.args).filter((r) => r.includes(dir)).map((r) => r.slice(`read_file(${dir}/`.length, -1)).sort();
+    assert.deepEqual(inside, ['deep/.env.local', 'deep/er/Probe.PEM', 'id_rsa_dir', 'secrets.yml']);
+    assert.ok(settings(agy.args).includes('read_file(/h/.ssh)'));
+    assert.deepEqual(agy.warnings, []);
+  }
+  assert.equal(findSecretFiles(dir, { maxEntries: 2 }).complete, false);
 });
 
 test('claude: read and write fixtures', () => {

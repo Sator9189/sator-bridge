@@ -76,7 +76,7 @@ async function main([command, ...args]) {
   if (command === 'run') {
     const source = values['prompt-file'];
     const run = await runner.startTask({
-      caller: values.caller ?? 'user',
+      caller: targetName(values.caller) ?? 'user',
       target: targetName(values.target),
       mode: values.mode,
       prompt: source ? fs.readFileSync(source === '-' ? 0 : source, 'utf8') : values.prompt,

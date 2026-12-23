@@ -11,3 +11,8 @@
 - Added safety rules: loop protection, one writer per project, clean environment, masked secrets, checked secret protection for Codex.
 - Added the commands `run`, `check`, `list` and `cancel`.
 - Added the MCP server with the tools `delegate_read`, `delegate_write`, `check_task`, `list_tasks` and `cancel_task`, for both generations of the protocol.
+- Fixed: a task could be reported as failed while its agent kept working, when the bridge failed to note the PID of the worker.
+- Fixed: an agent kept running without supervision when its worker was killed right after the start. An agent now starts only after its PID is stored.
+- Fixed: the unmasked prompt could stay on disk after an early death of the worker.
+- Fixed: `--caller agy` slipped past the check for self calls; git variables of a surrounding hook could point the bridge at another repository.
+- Claude Code and Antigravity now get rules against reading secret files too, not only Codex.

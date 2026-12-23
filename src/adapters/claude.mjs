@@ -1,7 +1,13 @@
 // Claude Code: claude -p with stream-json output.
 import { diagnose, makeTokens, noResult, parseJson, sumTokens, toolSummary } from './common.mjs';
+import { SECRET_MASKS, SECRET_PATHS } from './secret-files.mjs';
 
 export const supportsWorktree = true;
+
+// Added to the rules of the user, for this run only. Covers the search tools too; "//" is the root of the disk.
+const SETTINGS = JSON.stringify({
+  permissions: { deny: [...SECRET_MASKS.map((m) => `Read(//**/${m})`), ...SECRET_PATHS.flatMap((p) => [`Read(${p})`, `Read(${p}/**)`])] },
+});
 
 export function buildCommand({ mode, model, prompt, useWorktree }) {
   const args = ['-p'];
@@ -9,7 +15,7 @@ export function buildCommand({ mode, model, prompt, useWorktree }) {
   else args.push('--permission-mode', 'dontAsk', '--tools', 'Read,Grep,Glob');
   if (useWorktree) args.push('--worktree');
   // Without --mcp-config this means "no MCP servers at all", so the bridge is not available to the child.
-  args.push('--strict-mcp-config', '--output-format', 'stream-json', '--verbose');
+  args.push('--strict-mcp-config', '--settings', SETTINGS, '--output-format', 'stream-json', '--verbose');
   if (model) args.push('--model', model);
   return { args, input: prompt };
 }

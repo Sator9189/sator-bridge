@@ -7,6 +7,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { tryLock } from '../src/locks.mjs';
 import { Runner } from '../src/runner.mjs';
 
 const FAKE = fileURLToPath(new URL('./helpers/fake-cli.mjs', import.meta.url));
@@ -217,4 +218,52 @@ test('runner: bad requests are refused before anything is stored', async (t) => 
   assert.notEqual((await s.runner.waitForTask(first.job_id, 0)).status, 'completed');
   assert.ok(Date.now() - started < 500);
   await s.runner.cancelTask(first.job_id);
+});
+
+test('runner: a failed note about the worker does not break a task that already runs', async (t) => {
+  const s = setup(t, 'replay:claude-read');
+  const update = s.runner.store.updateRun.bind(s.runner.store);
+  let calls = 0;
+  s.runner.store.updateRun = async (...args) => {
+    if (calls++ === 0) throw new Error('lock timeout');
+    return update(...args);
+  };
+  const { job_id } = await s.runner.startTask(s.task);
+  assert.equal((await s.runner.waitForTask(job_id, 20)).status, 'completed');
+});
+
+test('worker: killed before the PID of the CLI is stored, it leaves no CLI behind', async (t) => {
+  const s = setup(t, 'hang');
+  let job_id;
+  let run;
+  let lock;
+  // Catch the moment between "running" and the stored PID: spin without pauses, try again when it was missed.
+  for (let attempt = 0; attempt < 10; attempt++) {
+    ({ job_id } = await s.runner.startTask(s.task));
+    do run = s.runner.getTask(job_id); while (run.status === 'queued');
+    do lock = tryLock(s.runner.store.lockFile); while (!lock.ok); // from now on the PID cannot be stored
+    run = s.runner.getTask(job_id);
+    if (!run.cli_pid) break;
+    lock.release();
+    await s.runner.cancelTask(job_id);
+    fs.rmSync(s.log, { force: true });
+  }
+  assert.equal(run.cli_pid, null, 'the moment was never caught');
+  await sleep(2000); // enough for a CLI to show up even on a busy computer
+  assert.equal(fs.existsSync(s.log), false, 'the CLI waits for the record');
+  process.kill(run.worker_pid, 'SIGKILL');
+  lock.release();
+  assert.equal((await s.runner.waitForTask(job_id, 10)).status, 'lost');
+  await sleep(300);
+  assert.equal(fs.existsSync(s.log), false, 'and never starts without it');
+});
+
+test('runner: the original prompt does not stay on disk when the worker dies early', async (t) => {
+  const s = setup(t, 'hang');
+  const run = await s.runner.store.createRun({ ...s.task, mode: 'read' });
+  const file = path.join(s.home, 'runs', `${run.job_id}.prompt.tmp`);
+  fs.writeFileSync(file, 'private');
+  await s.runner.store.updateRun(run.job_id, { worker_pid: 999999, worker_started_at: 'Mon Jan  1 00:00:00 2001' });
+  assert.equal((await s.runner.waitForTask(run.job_id, 5)).status, 'lost');
+  assert.equal(fs.existsSync(file), false);
 });

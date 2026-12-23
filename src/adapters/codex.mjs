@@ -4,14 +4,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { diagnose, makeTokens, noResult, oneLine, parseJson, toolSummary } from './common.mjs';
+import { SECRET_MASKS, SECRET_PATHS } from './secret-files.mjs';
 
 export const supportsWorktree = true;
-
-const SECRET_MASKS = [
-  '*.pem', '*.key', '*.p12', '*.pfx', '*.ppk', '*.secret', 'id_rsa*', 'id_dsa*', 'id_ecdsa*', 'id_ed25519*',
-  'secrets.*', 'credentials.json', '.env', '.env.*',
-];
-const SECRET_PATHS = ['~/.ssh', '~/.aws', '~/.netrc', '~/.pgpass'];
 
 /**
  * Codex itself reads key files even in read-only mode. The profile makes the system refuse it.

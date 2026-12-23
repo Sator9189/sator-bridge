@@ -52,7 +52,9 @@ const PAID_KEYS = {
   codex: ['OPENAI_API_KEY', 'CODEX_API_KEY', 'OPENAI_BASE_URL'],
   antigravity: ['GEMINI_API_KEY', 'GOOGLE_API_KEY'],
 };
-const SESSION_VARS = /^(AI_AGENT$|CLAUDECODE$|CLAUDE_(?!CONFIG_DIR$)|CODEX_(?!HOME$|API_KEY$)|SATOR_BRIDGE_)/;
+// GIT_DIR and the like are set inside git hooks and would point git at another repository.
+const GIT_LOCATION = 'GIT_(DIR|WORK_TREE|INDEX_FILE|COMMON_DIR|OBJECT_DIRECTORY|PREFIX)$';
+const SESSION_VARS = new RegExp(`^(${GIT_LOCATION}|AI_AGENT$|CLAUDECODE$|CLAUDE_(?!CONFIG_DIR$)|CODEX_(?!HOME$|API_KEY$)|SATOR_BRIDGE_)`);
 
 export function childEnv({ env = process.env, caller, target, allowApiKey = false }) {
   const result = {};

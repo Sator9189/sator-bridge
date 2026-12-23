@@ -59,16 +59,23 @@ export async function runWorker(id, { env = process.env } = {}) {
       onEvent: (event) => flusher.add({ ts: new Date().toISOString(), kind: event.kind, summary: redactSecrets(event.summary) }, parser.state),
     });
 
+    const startWarnings = binary.warning ? [binary.warning] : [];
     let exit = { outcome: 'cancelled', exitCode: null, signal: null, stderr: '' };
     if (!cancelled) {
       const command = adapter.buildCommand({
-        mode: run.mode, cwd: run.cwd, model: run.requested_model, prompt, timeoutSec: run.timeout_sec, useWorktree: run.use_worktree,
+        mode: run.mode, cwd: run.cwd, model: run.requested_model, prompt, timeoutSec: run.timeout_sec, useWorktree: run.use_worktree, home: cleanEnv.HOME,
       });
+      startWarnings.push(...(command.warnings ?? []));
       proc = runProcess({
         file: binary.path, args: command.args, cwd: run.cwd, env: cleanEnv, input: command.input, timeoutMs: run.timeout_sec * 1000, onLine: parser.onLine,
+        // Stored before the CLI begins: if this worker is killed, others know whom to stop.
+        onStart: async ({ pid, started_at }) => {
+          const { changed: active } = await store.updateRun(id, { cli_pid: pid, cli_started_at: started_at });
+          if (!active) throw new Error('The task was closed before its CLI started.');
+        },
       });
-      if (proc.pid) flusher.set({ cli_pid: proc.pid, cli_started_at: proc.started_at });
       exit = await proc.done;
+      if (exit.outcome === 'start_failed') throw exit.startError;
     }
     await flusher.stop();
 
@@ -76,7 +83,7 @@ export async function runWorker(id, { env = process.env } = {}) {
       ? { warnings: [], error_code: 'no_cli', error: `Could not start ${binary.path}: ${exit.spawnError}` }
       : parser.finish(exit);
     const patch = { ...result, events: flusher.events, exit_code: exit.exitCode };
-    patch.warnings = [...(binary.warning ? [binary.warning] : []), ...patch.warnings];
+    patch.warnings = [...startWarnings, ...patch.warnings];
 
     if (exit.outcome === 'cancelled') {
       Object.assign(patch, { status: 'cancelled', error_code: null, error: store.readRun(id)?.cancel_reason ?? 'Cancelled.' });
@@ -156,12 +163,6 @@ function createFlusher(store, id) {
       events.push(event);
       if (events.length > MAX_EVENTS) events.shift();
       schedule({ ...state });
-    },
-    /** Written at once: the PID of the CLI is needed if the worker dies. */
-    set(values) {
-      pending = { ...pending, ...values };
-      clearTimeout(timer);
-      write();
     },
     async stop() {
       clearTimeout(timer);

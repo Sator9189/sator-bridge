@@ -5,11 +5,14 @@ import { execFile } from 'node:child_process';
 
 const MAX_FILES = 1000;
 
+/** Inside a git hook these variables point at another repository and beat -C. */
+const LOCATION = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR', 'GIT_OBJECT_DIRECTORY', 'GIT_PREFIX'];
+
 /** Output of a git command, or null when it fails. */
 function git(cwd, args) {
   return new Promise((resolve) => {
     execFile('git', ['-c', 'core.fsmonitor=false', '-C', cwd, ...args], {
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, encoding: 'utf8', timeout: 20000, maxBuffer: 64 * 1024 * 1024,
+      env: { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !LOCATION.includes(k))), GIT_OPTIONAL_LOCKS: '0' }, encoding: 'utf8', timeout: 20000, maxBuffer: 64 * 1024 * 1024,
     }, (err, stdout) => resolve(err ? null : stdout));
   });
 }

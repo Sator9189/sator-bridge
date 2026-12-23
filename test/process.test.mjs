@@ -119,3 +119,38 @@ test('process: children started at the very moment of the cancel do not escape',
   const pids = fs.readFileSync(list, 'utf8').trim().split('\n').map(Number);
   await assertGone(pids);
 });
+
+test('process: with onStart the program waits, keeps its PID and gets its arguments untouched', async (t) => {
+  let seen = null;
+  const { proc, readLog, lines } = start(t, 'replay:claude-read', {
+    args: [FAKE, '-p', '$(id) "x" `y`', ''],
+    input: 'line\nsecond',
+    onStart: async (info) => {
+      seen = info;
+      await sleep(400);
+      assert.throws(readLog, /ENOENT/, 'it must not work yet');
+    },
+  });
+  const exit = await proc.done;
+  assert.equal(exit.outcome, 'exited');
+  assert.equal(exit.exitCode, 0, exit.stderr);
+  assert.deepEqual(seen, { pid: proc.pid, started_at: proc.started_at });
+  assert.deepEqual(readLog().args, ['-p', '$(id) "x" `y`', '']);
+  assert.equal(readLog().stdin, 'line\nsecond');
+  assert.equal(JSON.parse(lines.at(-1)).type, 'result');
+});
+
+test('process: when onStart fails or the run is stopped meanwhile, the program never starts', async (t) => {
+  const failed = start(t, 'hang', { onStart: async () => { throw new Error('disk full'); } });
+  const exit = await failed.proc.done;
+  assert.equal(exit.outcome, 'start_failed');
+  assert.equal(exit.startError.message, 'disk full');
+  assert.throws(failed.readLog, /ENOENT/);
+
+  const stopped = start(t, 'hang', { onStart: () => sleep(300) });
+  stopped.proc.stop('cancelled');
+  assert.equal((await stopped.proc.done).outcome, 'cancelled');
+  await sleep(400);
+  assert.throws(stopped.readLog, /ENOENT/);
+  await assertGone([failed.proc.pid, stopped.proc.pid]);
+});

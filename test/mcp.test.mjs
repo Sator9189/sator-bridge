@@ -298,4 +298,5 @@ test('mcp: the caller is recognised by the name of the client', () => {
   assert.equal(callerName(null, { name: 'other' }), 'unknown');
   assert.equal(callerName(null, undefined), 'unknown');
   assert.equal(callerName('codex', { name: 'claude-code' }), 'codex');
+  assert.equal(callerName('agy', undefined), 'antigravity');
 });

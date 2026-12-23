@@ -106,7 +106,7 @@ function readArguments(tool, input) {
 
 /** Who is calling: the name given at setup, otherwise what the client says about itself. */
 export function callerName(explicit, clientInfo) {
-  if (explicit) return explicit;
+  if (explicit) return explicit === 'agy' ? 'antigravity' : explicit; // otherwise the self-call check would miss it
   const name = String(clientInfo?.name ?? '').toLowerCase();
   return TARGETS.find((t) => name.includes(t)) ?? 'unknown';
 }

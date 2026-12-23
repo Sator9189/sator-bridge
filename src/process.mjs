@@ -136,15 +136,23 @@ export function createLineReader(onLine) {
   };
 }
 
+// Waits for a line on descriptor 3, then becomes the program: same PID, same start time.
+// When the parent dies first, the descriptor closes and the program never starts.
+const GATE = 'IFS= read -r go <&3 || exit 125; exec 3<&-; exec "$0" "$@"';
+
 /**
- * Starts the program without a shell. Returns { pid, started_at, stop(outcome), done }.
+ * Starts the program; its arguments never go through a shell as code. With onStart the program
+ * begins to work only after onStart({ pid, started_at }) has finished. Returns { pid, started_at, stop(outcome), done }.
  * done resolves to { outcome, exitCode, signal, stderr, spawnError };
- * outcome is 'exited', 'spawn_error', 'timed_out' or whatever was passed to stop().
+ * outcome is 'exited', 'spawn_error', 'start_failed' (onStart threw, see startError), 'timed_out' or whatever was passed to stop().
  */
-export function runProcess({ file, args = [], cwd, env, input = null, timeoutMs = 0, graceMs = 5000, onLine = () => {} }) {
-  const child = spawn(file, args, {
-    cwd, env, detached: true, shell: false, stdio: [input === null ? 'ignore' : 'pipe', 'pipe', 'pipe'],
-  });
+export function runProcess({ file, args = [], cwd, env, input = null, timeoutMs = 0, graceMs = 5000, onLine = () => {}, onStart = null }) {
+  const stdio = [input === null ? 'ignore' : 'pipe', 'pipe', 'pipe'];
+  const child = onStart
+    ? spawn('/bin/sh', ['-c', GATE, file, ...args], { cwd, env, detached: true, stdio: [...stdio, 'pipe'] })
+    : spawn(file, args, { cwd, env, detached: true, stdio });
+  const startedAt = child.pid ? processStartedAt(child.pid) : null;
+  let startError = null;
   let outcome = null;
   let stopping = null;
   let timer = null;
@@ -163,6 +171,18 @@ export function runProcess({ file, args = [], cwd, env, input = null, timeoutMs 
   if (input !== null) {
     child.stdin.on('error', () => {}); // the program may exit without reading its input
     child.stdin.end(input);
+  }
+
+  if (onStart && child.pid) {
+    const gate = child.stdio[3];
+    gate.on('error', () => {}); // stopped while waiting
+    (async () => onStart({ pid: child.pid, started_at: startedAt }))().then(
+      () => { if (!outcome) gate.end('go\n'); },
+      (err) => {
+        startError = err;
+        stop('start_failed');
+      },
+    );
   }
 
   const done = new Promise((resolve) => {
@@ -184,10 +204,11 @@ export function runProcess({ file, args = [], cwd, env, input = null, timeoutMs 
       reader.end();
       child.stdout.destroy();
       child.stderr.destroy();
-      resolve({ outcome, exitCode, signal, stderr, spawnError: null });
+      child.stdio[3]?.destroy();
+      resolve({ outcome, exitCode, signal, stderr, spawnError: null, startError });
     });
   });
   if (timeoutMs > 0) timer = setTimeout(() => stop('timed_out'), timeoutMs);
 
-  return { pid: child.pid ?? null, started_at: child.pid ? processStartedAt(child.pid) : null, stop, done };
+  return { pid: child.pid ?? null, started_at: startedAt, stop, done };
 }
