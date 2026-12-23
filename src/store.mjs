@@ -126,6 +126,10 @@ export class Store {
     return path.join(this.runsDir, `${id}.${ext}`);
   }
 
+  recordFile(id) {
+    return this.#runFile(id);
+  }
+
   /** Full record, or null when there is no such run. */
   readRun(id) {
     try {

@@ -10,3 +10,4 @@
 - Added background workers: tasks survive the chat that started them, can be cancelled from anywhere and stop on a timeout.
 - Added safety rules: loop protection, one writer per project, clean environment, masked secrets, checked secret protection for Codex.
 - Added the commands `run`, `check`, `list` and `cancel`.
+- Added the MCP server with the tools `delegate_read`, `delegate_write`, `check_task`, `list_tasks` and `cancel_task`, for both generations of the protocol.

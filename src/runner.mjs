@@ -106,8 +106,8 @@ export class Runner {
     return run;
   }
 
-  /** Returns the run as soon as it is finished, or its current state after waitSec. */
-  async waitForTask(id, waitSec = this.config.defaultWaitSec) {
+  /** Returns the run as soon as it is finished, or its current state after waitSec or an abort. */
+  async waitForTask(id, waitSec = this.config.defaultWaitSec, { signal } = {}) {
     const deadline = Date.now() + waitSec * 1000;
     let nextReconcile = 0;
     for (let pause = 50; ; pause = Math.min(pause * 1.5, 500)) {
@@ -125,8 +125,8 @@ export class Runner {
         }
       }
       const left = deadline - Date.now();
-      if (left <= 0) return run;
-      await sleep(Math.min(pause, left));
+      if (left <= 0 || signal?.aborted) return run;
+      await sleep(Math.min(pause, left), null, { signal }).catch(() => {});
     }
   }
 

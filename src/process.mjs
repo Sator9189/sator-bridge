@@ -103,6 +103,40 @@ export function killOrphan(pid, startedAt) {
 }
 
 /**
+ * Splits a byte stream into non-empty lines. Only \n ends a line: readline also splits at U+2028,
+ * which is allowed inside JSON strings.
+ */
+export function createLineReader(onLine) {
+  const decoder = new StringDecoder('utf8');
+  let buffer = '';
+  let skipping = false;
+  const feed = (text) => {
+    let start = 0;
+    for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', start)) {
+      const line = buffer + text.slice(start, i);
+      buffer = '';
+      start = i + 1;
+      if (!skipping && line.trim()) onLine(line);
+      skipping = false;
+    }
+    if (skipping) return;
+    buffer += text.slice(start);
+    if (buffer.length > MAX_LINE_CHARS) {
+      buffer = '';
+      skipping = true;
+    }
+  };
+  return {
+    write: (chunk) => feed(decoder.write(chunk)),
+    end() {
+      feed(decoder.end());
+      if (buffer.trim() && !skipping) onLine(buffer);
+      buffer = '';
+    },
+  };
+}
+
+/**
  * Starts the program without a shell. Returns { pid, started_at, stop(outcome), done }.
  * done resolves to { outcome, exitCode, signal, stderr, spawnError };
  * outcome is 'exited', 'spawn_error', 'timed_out' or whatever was passed to stop().
@@ -123,26 +157,8 @@ export function runProcess({ file, args = [], cwd, env, input = null, timeoutMs 
     return stopping;
   };
 
-  const decoder = new StringDecoder('utf8');
-  let buffer = '';
-  let skipping = false;
-  const feed = (text) => {
-    let start = 0;
-    for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', start)) {
-      const line = buffer + text.slice(start, i);
-      buffer = '';
-      start = i + 1;
-      if (!skipping && line.trim()) onLine(line);
-      skipping = false;
-    }
-    if (skipping) return;
-    buffer += text.slice(start);
-    if (buffer.length > MAX_LINE_CHARS) {
-      buffer = '';
-      skipping = true;
-    }
-  };
-  child.stdout.on('data', (chunk) => feed(decoder.write(chunk)));
+  const reader = createLineReader(onLine);
+  child.stdout.on('data', (chunk) => reader.write(chunk));
   child.stderr.setEncoding('utf8').on('data', (text) => { stderr = (stderr + text).slice(-STDERR_TAIL_CHARS); });
   if (input !== null) {
     child.stdin.on('error', () => {}); // the program may exit without reading its input
@@ -165,8 +181,7 @@ export function runProcess({ file, args = [], cwd, env, input = null, timeoutMs 
         if (groupAlive(child.pid)) await terminateTree(child.pid, Math.min(graceMs, 2000));
       }
       await Promise.race([closed, sleep(1000, null, { ref: false })]);
-      feed(decoder.end());
-      if (buffer.trim() && !skipping) onLine(buffer);
+      reader.end();
       child.stdout.destroy();
       child.stderr.destroy();
       resolve({ outcome, exitCode, signal, stderr, spawnError: null });

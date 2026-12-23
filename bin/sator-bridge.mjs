@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import { parseArgs } from 'node:util';
 import { ConfigError } from '../src/config.mjs';
 import { assertNotNested, GuardError } from '../src/guards.mjs';
+import { serve } from '../src/mcp-server.mjs';
 import { isFinished, Runner } from '../src/runner.mjs';
 import { runWorker } from '../src/worker.mjs';
 
@@ -12,6 +13,7 @@ const HELP = `Usage:
   sator-bridge check <job_id> [--wait <sec>] [--json]
   sator-bridge list [--limit <n>] [--status <status>] [--target <name>] [--json]
   sator-bridge cancel <job_id> [--reason <text>]
+  sator-bridge mcp [--caller <name>]      MCP server over stdio, started by the agents
 
 Options of run:
   --mode <read|write>   read is the default
@@ -52,6 +54,9 @@ function print(run, json) {
 
 async function main([command, ...args]) {
   if (command === 'worker') return runWorker(args[0]);
+  if (command === 'mcp') {
+    return serve({ caller: parseArgs({ args, options: { caller: string } }).values.caller ?? null });
+  }
   if (!command || command === 'help' || command === '--help') {
     console.log(HELP);
     return undefined;
