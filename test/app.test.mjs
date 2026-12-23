@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { buildApp, infoPlist, installDashboard } from '../src/app.mjs';
+import { Store } from '../src/store.mjs';
 
 const page = (name) => fs.readFileSync(new URL(`../dashboard/${name}`, import.meta.url), 'utf8');
 
@@ -29,7 +30,17 @@ test('app: the settings of the bundle are escaped, another program is not overwr
   await assert.rejects(buildApp({ home: '/x', lang: 'xx' }), /--lang|macOS only/);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sator app-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  fs.mkdirSync(path.join(dir, 'Sator Bridge.app'));
+  fs.mkdirSync(path.join(dir, 'SATOR BRIDGE.app'));
   await assert.rejects(buildApp({ home: path.join(dir, 'home'), dir }), /another program|macOS only|compiler is missing/);
   assert.equal(fs.existsSync(path.join(dir, 'home')), false);
+});
+
+test('app: state.js keeps the shape that the Mac app takes apart without running it', async (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sator app-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  await new Store({ home }).createRun({ caller: 'claude', target: 'codex', cwd: '/x', prompt: 'JSON.parse(")") </script>' });
+  const text = fs.readFileSync(path.join(home, 'state.js'), 'utf8');
+  const inner = JSON.parse(text.slice(text.indexOf('JSON.parse(') + 11, text.lastIndexOf(')')));
+  const [run] = JSON.parse(inner).active;
+  for (const key of ['job_id', 'target', 'status', 'prompt_preview', 'finished_at', 'duration_ms']) assert.ok(key in run, key);
 });

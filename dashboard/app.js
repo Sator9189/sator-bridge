@@ -1,42 +1,54 @@
-// Dashboard of sator-bridge. Works from file://: data arrives as script files, there is no server.
+// The page of SATOR BRIDGE. Works from file://: data arrives as script files, there is no server.
+// One page, two sizes: the window, and the card under the menu bar icon (?view=card, only inside the Mac app).
 'use strict';
 (() => {
   const TEXT = {
     en: {
-      title: 'Sator Bridge', idle: 'All agents are free', waiting: 'Waiting for data', now: (n) => `${n} ${n === 1 ? 'task is' : 'tasks are'} running`,
-      free: 'free', starting: 'starting', you: 'You', partial: 'Totals are incomplete: the history was damaged once.',
-      usage: 'Usage', today: 'Today', week: '7 days', all: 'All time', tasks: 'Tasks', runs: 'Tasks', fresh: 'New tokens', cache: 'Read from cache', time: 'Average time', steps: 'Average steps',
-      freshNote: (i, o, t) => `in ${i}, out ${o}, of it thinking ${t}`, cacheNote: 'much cheaper than new ones', done: (n) => `${n} completed`,
-      byAgent: 'New tokens by agent', byDay: 'New tokens by day, last 14 days', search: 'Search in tasks', anyAgent: 'Any agent', anyStatus: 'Any status', anyMode: 'Reading and writing', anyProject: 'Any project',
-      read: 'reads', write: 'writes', cols: ['Time', 'Who asked whom', 'Task', 'Status', 'Time', 'Steps', 'New tokens'],
+      idle: 'All agents are free', waiting: 'Waiting for data', now: (n) => `${n} ${n === 1 ? 'task is' : 'tasks are'} running`, starting: 'starting', you: 'You',
+      today: 'Today', week: '7 days', all: 'All time', sum: { today: 'new tokens today', week: 'new tokens in 7 days', all: 'new tokens in total' }, tokens: 'tokens',
+      tasks: 'Tasks', recent: 'Recent tasks', running: 'Now', yesterday: 'Yesterday', earlier: 'Earlier', byDay: 'By day', units: { 1: 'tokens', 1e3: 'thousand tokens', 1e6: 'million tokens' }, costly: 'Most expensive tasks', expand: 'Open the window', settings: 'Settings', back: 'Done',
+      done: 'Tasks completed', of: (a, b) => `${a} of ${b}`, cache: 'Read from cache, much cheaper', time: 'Average time', partial: 'Totals are incomplete: the history was damaged once.',
+      asked: (to, from) => `${to} for ${from}`, askedYou: (to) => `${to} for you`, search: 'Search', anyAgent: 'All agents', anyStatus: 'Any status', anyProject: 'All projects', read: 'reading', write: 'writing',
       st: { queued: 'starting', running: 'running', completed: 'done', failed: 'failed', cancelled: 'cancelled', timed_out: 'timed out', lost: 'lost' },
-      none: 'Nothing matches these filters.', emptyTitle: 'No tasks yet', emptyText: 'Open a new chat in Claude Code, Codex or Antigravity and ask it to pass something on. The task shows up here at once.', emptyQuote: 'Ask Codex to check README.md for mistakes',
-      close: 'Close', prompt: 'Request', course: 'Steps', answer: 'Answer', raw: 'Full record', noSteps: 'No steps yet.', noAnswer: 'No answer yet.', loading: 'Loading', gone: 'The record of this task was removed: only the newest ones are kept.',
-      f: { project: 'Project', model: 'Model', mode: 'Mode', status: 'Status', took: 'Time', tokens: 'Tokens', files: 'Changed files', tree: 'Separate copy', exit: 'Exit code' },
+      why: {},
+      none: 'Nothing matches.', emptyTitle: 'No tasks yet', emptyText: 'Open a new chat in Claude Code, Codex or Antigravity and ask it to pass something on. The task shows up here at once.', emptyQuote: 'Ask Codex to check README.md for mistakes',
+      copy: 'Copy', copied: 'Copied', more: 'Details', close: 'Close', prompt: 'Request', course: 'Steps', answer: 'Answer', raw: 'Full record', noSteps: 'No steps yet.', noAnswer: 'No answer yet.', loading: 'Loading', gone: 'The record was removed: only the newest ones are kept.',
+      f: { project: 'Project', model: 'Model', mode: 'Mode', status: 'Status', took: 'Time', steps: 'Steps', tokens: 'Tokens', files: 'Changed files', tree: 'Separate copy', exit: 'Exit code' },
       notNamed: 'not reported by the agent', tok: (a, b, c) => `${a} new, ${b} from cache, ${c} written to cache`, sec: 's', min: 'min', other: 'RU',
+      set: { side: 'Tab at the edge of the screen', notify: 'Tell me when a task is finished', login: 'Start with the Mac' }, denied: 'macOS blocks the messages. Allow them: System Settings, Notifications, SATOR BRIDGE.',
     },
     ru: {
-      title: 'Мост агентов', idle: 'Все агенты свободны', waiting: 'Жду данные', now: (n) => `В работе: ${n}`,
-      free: 'свободен', starting: 'запускается', you: 'Вы', partial: 'Итоги неполные: история однажды была повреждена.',
-      usage: 'Расход', today: 'Сегодня', week: '7 дней', all: 'Всё время', tasks: 'Задачи', runs: 'Задач', fresh: 'Новых токенов', cache: 'Прочитано из кэша', time: 'Среднее время', steps: 'Шагов в среднем',
-      freshNote: (i, o, t) => `вход ${i}, выход ${o}, из них размышления ${t}`, cacheNote: 'намного дешевле новых', done: (n) => `выполнено ${n}`,
-      byAgent: 'Новые токены по агентам', byDay: 'Новые токены по дням, последние 14', search: 'Поиск по задачам', anyAgent: 'Любой агент', anyStatus: 'Любой статус', anyMode: 'Чтение и запись', anyProject: 'Любой проект',
-      read: 'чтение', write: 'запись', cols: ['Когда', 'Кто кому', 'Задача', 'Статус', 'Время', 'Шаги', 'Новых токенов'],
+      idle: 'Все агенты свободны', waiting: 'Жду данные', now: (n) => `В работе: ${n}`, starting: 'запускается', you: 'Ты',
+      today: 'Сегодня', week: '7 дней', all: 'Всё время', sum: { today: 'новых токенов сегодня', week: 'новых токенов за 7 дней', all: 'новых токенов за всё время' }, tokens: 'токенов',
+      tasks: 'Задачи', recent: 'Последние задачи', running: 'Сейчас', yesterday: 'Вчера', earlier: 'Раньше', byDay: 'По дням', units: { 1: 'токены', 1e3: 'тыс. токенов', 1e6: 'млн токенов' }, costly: 'Самые дорогие задачи', expand: 'Развернуть', settings: 'Настройки', back: 'Готово',
+      done: 'Выполнено задач', of: (a, b) => `${a} из ${b}`, cache: 'Из кэша, намного дешевле', time: 'Среднее время', partial: 'Итоги неполные: история однажды была повреждена.',
+      asked: (to, from) => `${to} по просьбе ${from}`, askedYou: (to) => `${to} по твоей просьбе`, search: 'Поиск', anyAgent: 'Все агенты', anyStatus: 'Любой статус', anyProject: 'Все проекты', read: 'чтение', write: 'запись',
       st: { queued: 'запуск', running: 'работает', completed: 'готово', failed: 'ошибка', cancelled: 'отменена', timed_out: 'не успел', lost: 'потеряна' },
-      none: 'Под эти фильтры ничего не подходит.', emptyTitle: 'Задач пока нет', emptyText: 'Открой новый чат в Claude Code, Codex или Antigravity и попроси передать что-нибудь другому агенту. Задача сразу появится здесь.', emptyQuote: 'Попроси Codex проверить README.md на ошибки',
-      close: 'Закрыть', prompt: 'Запрос', course: 'Ход работы', answer: 'Ответ', raw: 'Полная запись', noSteps: 'Шагов пока нет.', noAnswer: 'Ответа пока нет.', loading: 'Загружаю', gone: 'Запись этой задачи удалена: хранятся только последние.',
-      f: { project: 'Проект', model: 'Модель', mode: 'Режим', status: 'Статус', took: 'Время', tokens: 'Токены', files: 'Изменённые файлы', tree: 'Отдельная копия', exit: 'Код выхода' },
+      why: {
+        rate_limit: 'Закончился лимит подписки этого агента. Дождись обновления лимита или передай задачу другому.', auth: 'Агент просит войти в аккаунт заново.', timeout: 'Агент не уложился в отведённое время.',
+        lost: 'Процесс задачи пропал, не закончив работу. Так бывает после перезагрузки или выключения.', no_cli: 'Программа агента не найдена или не запускается.', denied: 'Агенту не хватило разрешений.', empty: 'Агент закончил без ответа.',
+      },
+      none: 'Ничего не нашлось.', emptyTitle: 'Задач пока нет', emptyText: 'Открой новый чат в Claude Code, Codex или Antigravity и попроси передать что-нибудь другому агенту. Задача сразу появится здесь.', emptyQuote: 'Попроси Codex проверить README.md на ошибки',
+      copy: 'Скопировать', copied: 'Скопировано', more: 'Подробнее', close: 'Закрыть', prompt: 'Запрос', course: 'Ход работы', answer: 'Ответ', raw: 'Полная запись', noSteps: 'Шагов пока нет.', noAnswer: 'Ответа пока нет.', loading: 'Загружаю', gone: 'Запись удалена: хранятся только последние.',
+      f: { project: 'Проект', model: 'Модель', mode: 'Режим', status: 'Статус', took: 'Время', steps: 'Шаги', tokens: 'Токены', files: 'Изменённые файлы', tree: 'Отдельная копия', exit: 'Код выхода' },
       notNamed: 'агент не сообщает', tok: (a, b, c) => `${a} новых, ${b} из кэша, ${c} записано в кэш`, sec: 'с', min: 'мин', other: 'EN',
+      set: { side: 'Плашка у края экрана', notify: 'Сообщать, когда задача готова', login: 'Запускать при включении Mac' }, denied: 'macOS блокирует сообщения. Разреши их: Системные настройки, Уведомления, SATOR BRIDGE.',
     },
   };
   const AGENTS = ['claude', 'codex', 'antigravity'];
   const NAMES = { claude: 'Claude', codex: 'Codex', antigravity: 'Antigravity' };
-  const PLACES = { claude: [0.17, 0.5], codex: [0.83, 0.5], antigravity: [0.5, 0.17], other: [0.5, 0.8] };
-  const GLYPHS = {
-    claude: 'M18 5v26M6.7 11.5l22.6 13M29.3 11.5l-22.6 13', codex: 'M7 9l9 9-9 9M19 28h11', antigravity: 'M18 24V6M10 13l8-8 8 8M7 31h22', other: 'M18 6a6 6 0 1 0 .01 0M6 31c1-8 6-11 12-11s11 3 12 11',
+  const GLYPHS = { claude: 'M12 4v16M5 8l14 8M19 8 5 16', codex: 'm5 7 5 5-5 5M12.5 17.5H19', antigravity: 'M12 16V4M7 9l5-5 5 5M6 20h12', other: 'M12 4a4 4 0 1 0 .01 0M4 20c1-5 4-7 8-7s7 2 8 7' };
+  const LETTERS = {
+    S: 'M17 3H8A4.5 4.5 0 0 0 8 12H12.5A4.5 4.5 0 0 1 12.5 21H3', A: 'M3 21V10A7 7 0 0 1 17 10V21M3 14.5H17', T: 'M2 3H18M10 3V21', O: 'M10 3A7 7 0 0 1 17 10V14A7 7 0 0 1 3 14V10A7 7 0 0 1 10 3Z',
+    R: 'M4 21V3H12A4.5 4.5 0 0 1 12 12H4M11 12 17 21', B: 'M4 12V3H11.5A4.5 4.5 0 0 1 11.5 12H4V21H12.5A4.5 4.5 0 0 0 12.5 12', I: 'M4 3V21', D: 'M4 3H9A9 9 0 0 1 9 21H4Z', G: 'M16.3 7A7 7 0 0 0 3 10V14A7 7 0 0 0 17 14V13H11.5', E: 'M17 3H4V21H17M4 12H14',
   };
   const ACTIVE = ['queued', 'running'];
+  const BAD = ['failed', 'timed_out', 'lost'];
   const $ = (id) => document.getElementById(id);
+  const query = new URLSearchParams(location.search);
+  const native = window.webkit?.messageHandlers?.app;
+  const card = query.get('view') === 'card';
+  const post = (message) => native?.postMessage(message);
   const stored = (key, value) => {
     try {
       if (value === undefined) return localStorage.getItem(key);
@@ -44,45 +56,60 @@
     } catch { /* storage may be off */ }
     return null;
   };
+  document.body.classList.toggle('card', card);
+  document.body.classList.toggle('native', Boolean(native));
 
-  let lang = stored('lang') || new URLSearchParams(location.search).get('lang') || navigator.language.slice(0, 2);
+  let lang = (native ? null : stored('lang')) || query.get('lang') || navigator.language.slice(0, 2);
   if (!TEXT[lang]) lang = 'en';
   let T = TEXT[lang];
   let state = null;
   let period = 'today';
-  let selected = null;
-  let details = null;
-  let detailsStamp = null;
-  let returnFocus = null;
+  let expanded = null; // the task whose answer is open in the list
+  let selected = null; // the task in the side panel
+  let settings = null;
+  const records = new Map(); // job id -> full record or null when it is gone
 
   /** Text always goes in as text, never as HTML: it comes from models. */
   function el(tag, props = {}, ...children) {
     const node = document.createElement(tag);
     for (const [k, v] of Object.entries(props)) {
       if (k === 'color') node.style.setProperty('--c', `var(--${v})`);
+      else if (k === 'data') Object.assign(node.dataset, v);
       else if (k.includes('-') || k === 'role') node.setAttribute(k, v);
       else node[k] = v;
     }
     node.append(...children.filter((c) => c !== null && c !== undefined));
     return node;
   }
-  function svg(tag, props = {}, text) {
+  function svg(tag, props = {}, ...children) {
     const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
     for (const [k, v] of Object.entries(props)) node.setAttribute(k, v);
-    if (text !== undefined) node.textContent = text;
+    node.append(...children);
     return node;
+  }
+  const glyph = (name) => svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: GLYPHS[name] }));
+  function wordmark() {
+    let x = 0;
+    const paths = [];
+    for (const c of 'SATOR BRIDGE') {
+      if (c !== ' ') paths.push(svg('path', { transform: `translate(${x} 0)`, d: LETTERS[c] }));
+      x += c === ' ' ? 20 : c === 'I' ? 17 : 30;
+    }
+    return svg('svg', { viewBox: `0 0 ${x - 8} 24`, role: 'img', 'aria-label': 'SATOR BRIDGE' }, ...paths);
   }
 
   const locale = () => (lang === 'ru' ? 'ru-RU' : 'en-GB');
-  const num = (n) => (n < 10000 ? Math.round(n).toLocaleString(locale()) : new Intl.NumberFormat(locale(), { notation: 'compact', maximumFractionDigits: 1 }).format(n));
-  const time = (ms) => (ms < 59500 ? `${ms < 9950 ? (ms / 1000).toLocaleString(locale(), { maximumFractionDigits: 1 }) : Math.round(ms / 1000)} ${T.sec}` : `${Math.floor(Math.round(ms / 1000) / 60)} ${T.min} ${Math.round(ms / 1000) % 60} ${T.sec}`);
+  const compact = (n) => new Intl.NumberFormat(locale(), n < 10000 ? { maximumFractionDigits: 0 } : { notation: 'compact', maximumFractionDigits: 1 }).formatToParts(n);
+  const num = (n) => compact(n).map((p) => p.value).join('');
+  const time = (ms) => (ms < 59500 ? `${Math.max(0, Math.round(ms / 1000))} ${T.sec}` : `${Math.floor(Math.round(ms / 1000) / 60)} ${T.min} ${Math.round(ms / 1000) % 60} ${T.sec}`);
   const clock = (iso, seconds) => new Date(iso).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', ...(seconds ? { second: '2-digit' } : {}) });
   const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const when = (iso) => (dayKey(new Date(iso)) === dayKey(new Date()) ? clock(iso) : `${new Date(iso).toLocaleDateString(locale(), { day: 'numeric', month: 'short' })} ${clock(iso)}`);
   const place = (name) => (AGENTS.includes(name) ? name : 'other');
-  const nameOf = (name) => NAMES[name] ?? (name === 'user' ? T.you : name);
+  const asked = (r) => (AGENTS.includes(r.caller) ? T.asked(NAMES[r.target], NAMES[r.caller]) : r.caller === 'user' ? T.askedYou(NAMES[r.target]) : NAMES[r.target]);
   const fresh = (t) => (t ? t.total - t.cache_read : 0);
   const tookMs = (r) => r.duration_ms ?? Date.now() - Date.parse(r.started_at);
+  const titleOf = (r) => r.prompt_preview.replace(/\s+/g, ' ').trim();
+  const allRuns = () => [...state.active, ...state.recent];
 
   // --- data ---
 
@@ -106,116 +133,121 @@
       if (ok ? next.generated_at !== state?.generated_at : state?.generated_at !== null) {
         const before = state;
         state = next ?? { generated_at: null, active: [], recent: [], totals: { all: null, by_target: {}, by_pair: {}, by_day: {} } };
-        if (before) celebrate(before, state);
         render();
+        if (before) celebrate(before, state);
+        for (const id of new Set([expanded, selected])) if (id) await loadRecord(id);
       }
-      if (selected) await loadDetails();
     } finally {
       loading = false;
     }
   }
 
-  async function loadDetails() {
-    const id = selected;
-    const summary = [...state.active, ...state.recent].find((r) => r.job_id === id);
-    if (details?.job_id === id && detailsStamp === summary?.updated_at) return;
+  async function loadRecord(id) {
+    const summary = allRuns().find((r) => r.job_id === id);
+    const known = records.get(id);
+    if (known && known.updated_at === summary?.updated_at) return;
     const ok = await loadScript(`./runs/${id}.js`);
-    if (selected !== id) return;
-    details = ok ? window.__SATOR_BRIDGE_RUNS__?.[id] : null;
+    records.set(id, (ok && window.__SATOR_BRIDGE_RUNS__?.[id]) || null);
     if (window.__SATOR_BRIDGE_RUNS__) delete window.__SATOR_BRIDGE_RUNS__[id];
-    detailsStamp = details?.updated_at ?? null;
-    renderInspector(ok ? null : T.gone);
+    if (expanded === id) renderLists();
+    if (selected === id) renderInspector();
   }
 
-  // --- scene ---
+  // --- the bridge ---
 
+  const SIZE = card ? { r: 21, span: 120, top: 24, foot: 118, sag: 36, you: 152, youR: 10 } : { r: 34, span: 380, top: 82, foot: 276, sag: 44, you: 338, youR: 17 };
   const wires = new Map(); // "a>b" -> { path, length, from, to }
-  const NODE_R = { other: 26 };
+  let spots = {};
 
   function layout() {
     const box = $('scene').getBoundingClientRect();
+    if (!box.width) return;
     const canvas = $('sparks');
     canvas.width = box.width * devicePixelRatio;
     canvas.height = box.height * devicePixelRatio;
-    const at = (n) => [PLACES[n][0] * box.width, PLACES[n][1] * box.height];
+    const mid = box.width / 2;
+    const span = Math.min(SIZE.span, box.width * (card ? 0.4 : 0.36));
+    spots = { claude: [mid - span, SIZE.foot], antigravity: [mid, SIZE.top], codex: [mid + span, SIZE.foot], other: [mid, SIZE.you] };
+    const { r } = SIZE;
+    const lean = r * 0.8;
+    const via = { 'antigravity,claude': [mid - span + lean, SIZE.top], 'antigravity,codex': [mid + span - lean, SIZE.top], 'claude,codex': [mid, SIZE.foot + SIZE.sag], 'claude,other': [mid - span / 2, SIZE.you], 'codex,other': [mid + span / 2, SIZE.you], 'antigravity,other': [mid + span * 0.62, (SIZE.top + SIZE.you) / 2] };
+    const line = (from, to) => `M${spots[from]}Q${via[[from, to].sort()]} ${spots[to]}`;
     const root = $('wires');
     root.replaceChildren();
     wires.clear();
-    const hasOther = [...(state?.active ?? []), ...(state?.recent ?? [])].some((r) => place(r.caller) === 'other');
-    const labels = [];
-    for (const from of hasOther ? [...AGENTS, 'other'] : AGENTS) {
-      for (const to of AGENTS) {
-        if (from === to) continue;
-        const [x1, y1] = at(from);
-        const [x2, y2] = at(to);
-        const d = Math.hypot(x2 - x1, y2 - y1);
-        const [ux, uy] = [(x2 - x1) / d, (y2 - y1) / d];
-        const bend = from === 'other' ? 0 : Math.min(46, d * 0.13);
-        const [cx, cy] = [(x1 + x2) / 2 + uy * bend, (y1 + y2) / 2 - ux * bend];
-        const [r1, r2] = [NODE_R[from] ?? 46, from === 'other' && to === 'antigravity' ? 92 : 50]; // below its caption
-        const path = svg('path', { d: `M${x1 + ux * r1} ${y1 + uy * r1}Q${cx} ${cy} ${x2 - ux * r2} ${y2 - uy * r2}` });
-        path.style.setProperty('--from', `var(--${from})`);
-        root.append(path);
-        wires.set(`${from}>${to}`, { path, length: path.getTotalLength(), from, to });
-        const runs = Object.entries(state?.totals.by_pair ?? {}).filter(([k]) => { const [a, b] = k.split('>'); return place(a) === from && b === to; }).reduce((s, [, v]) => s + v.runs, 0);
-        if (runs) {
-          path.classList.add('used');
-          const p = path.getPointAtLength(path.getTotalLength() * 0.4);
-          labels.push(svg('text', { x: p.x, y: p.y }, String(runs)));
-        }
-      }
-    }
-    root.append(...labels);
-
-    const nodes = $('nodes');
-    nodes.replaceChildren();
-    for (const name of hasOther ? [...AGENTS, 'other'] : AGENTS) {
-      const glyph = svg('svg', { viewBox: '0 0 36 36' });
-      glyph.append(svg('path', { d: GLYPHS[name] }));
-      const node = el('div', { className: name === 'other' ? 'node small' : 'node', color: name }, el('div', { className: 'disc' }, glyph), el('b', {}, NAMES[name] ?? T.you), el('span', {}));
-      node.dataset.name = name;
-      [node.style.left, node.style.top] = at(name).map((v) => `${v}px`);
-      nodes.append(node);
-    }
-    updateScene();
-  }
-
-  function updateScene() {
     const active = state?.active ?? [];
-    for (const [key, w] of wires) w.path.classList.toggle('busy', active.some((r) => `${place(r.caller)}>${r.target}` === key));
-    for (const node of $('nodes').children) {
-      const mine = active.filter((r) => r.target === node.dataset.name);
-      node.classList.toggle('busy', mine.length > 0);
-      if (node.dataset.name === 'other') continue;
-      const [r] = mine;
-      const extra = mine.length > 1 ? ` +${mine.length - 1}` : '';
-      node.lastChild.textContent = r ? `${time(Date.now() - Date.parse(r.started_at))}${extra}, ${r.last_event ?? T.starting}` : T.free;
+    for (const pair of [['claude', 'antigravity'], ['antigravity', 'codex'], ['claude', 'codex']]) root.append(svg('path', { d: line(...pair) }));
+    const defs = svg('defs');
+    root.append(defs);
+    for (const { caller, target } of active) {
+      const from = place(caller);
+      const key = `${from}>${target}`;
+      if (wires.has(key)) continue;
+      const [[x1, y1], [x2, y2]] = [spots[from], spots[target]];
+      const id = `flow-${from}-${target}`;
+      defs.append(svg('linearGradient', { id, gradientUnits: 'userSpaceOnUse', x1, y1, x2, y2 }, svg('stop', { style: `stop-color:var(--${from})` }), svg('stop', { offset: 1, style: `stop-color:var(--${target})` })));
+      const path = svg('path', { d: line(from, target), class: 'busy', style: `stroke:url(#${id})` });
+      root.append(path);
+      wires.set(key, { path, length: path.getTotalLength(), from, to: target });
     }
+    const lit = active[0]?.target;
+    const { style } = document.body;
+    style.setProperty('--gc', lit ? `var(--${lit})` : 'transparent');
+    if (lit) for (const [k, v] of [['--gx', spots[lit][0]], ['--gy', spots[lit][1]]]) style.setProperty(k, `${v}px`);
+
+    const { by_target } = state ? aggregate() : { by_target: {} };
+    const names = active.some((x) => place(x.caller) === 'other') ? [...AGENTS, 'other'] : AGENTS;
+    $('nodes').replaceChildren(...names.map((name) => {
+      const mine = active.filter((x) => x.target === name);
+      const [run] = mine;
+      const tokens = `${num(fresh(by_target[name]?.tokens))}${card ? '' : ` ${T.tokens}`}`;
+      const lines = name === 'other' ? [] : card ? [`${NAMES[name]} ${tokens}`] : run ? [titleOf(run)] : [tokens];
+      const node = el('div', { className: `node${run ? ' busy' : ''}${name === 'other' ? ' other' : ''}`, color: name }, el('div', { className: 'orb' }, glyph(name)), el('b', {}, NAMES[name] ?? T.you), ...lines.map((text) => el('span', { title: text }, text)));
+      // Under Antigravity stands the big number, so only the feet of the arch have room for the live line.
+      if (run && !card && name !== 'antigravity') node.append(el('span', { className: 'step', data: { since: run.started_at, more: mine.length > 1 ? ` +${mine.length - 1}` : '', event: run.last_event ?? T.starting } }));
+      [node.style.left, node.style.top] = spots[name].map((v) => `${v}px`);
+      return node;
+    }));
+    const total = compact(state ? fresh(aggregate().all?.tokens) : 0);
+    const unit = total.filter((p) => p.type === 'compact').map((p) => p.value).join('');
+    $('sum').firstElementChild.textContent = total.filter((p) => p.type !== 'compact').map((p) => p.value).join('').trim();
+    $('sum').lastElementChild.textContent = `${unit} ${T.sum[card ? 'today' : period]}`.trim();
     $('live').textContent = !state ? T.waiting : active.length ? T.now(active.length) : T.idle;
-    window.webkit?.messageHandlers?.badge?.postMessage(active.length);
+    tick();
   }
 
-  // Particles run from the caller to the agent at work and spray around it. The loop stops when nothing moves.
+  /** Everything that changes every second. */
+  function tick() {
+    for (const node of document.querySelectorAll('[data-since]')) {
+      const { since, more = '', event } = node.dataset;
+      node.textContent = `${time(Date.now() - Date.parse(since))}${more}${event ? `, ${event}` : ''}`;
+    }
+  }
+
+  // Seeds fly from the caller to the agent at work and scatter around it. The loop stops when nothing moves.
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  let sparks = [];
+  const scale = card ? 0.62 : 1;
+  let seeds = [];
   let frame = 0;
   let last = 0;
 
   const colorOf = (name) => getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim();
-  function emit(w, reverse = false) {
-    sparks.push({ w, reverse, t: 0, speed: 0.35 + Math.random() * 0.35, side: (Math.random() - 0.5) * 15, r: 1.4 + Math.random() * 2, color: colorOf(reverse ? w.to : w.from) });
+  function sow(wire, back = false) {
+    seeds.push({ wire, back, t: 0, speed: 0.3 + Math.random() * 0.3, side: (Math.random() - 0.5) * 18 * scale, r: (1.2 + Math.random() * 2.2) * scale, color: colorOf(Math.random() < 0.5 ? wire.from : wire.to) });
   }
+  /** A finished task flies home. */
   function celebrate(before, after) {
-    if (calm.matches) return;
+    if (calm.matches || document.hidden) return;
     for (const r of before.active) {
-      if (after.active.some((a) => a.job_id === r.job_id)) continue;
       if (after.recent.find((a) => a.job_id === r.job_id)?.status !== 'completed') continue;
-      setTimeout(() => { // the wires may have just been redrawn
-        const w = wires.get(`${place(r.caller)}>${r.target}`);
-        if (w) for (let i = 0; i < 60; i++) emit(w, true);
-        run();
-      }, 50);
+      const [from, to] = [place(r.caller), r.target];
+      const [a, b] = [spots[from], spots[to]];
+      const pair = [from, to].includes('antigravity') ? [from === 'antigravity' ? b[0] : a[0], SIZE.top] : [(a[0] + b[0]) / 2, SIZE.foot + SIZE.sag];
+      const path = svg('path', { d: `M${a}Q${pair} ${b}` });
+      const wire = { path, length: path.getTotalLength(), from, to };
+      for (let i = 0; i < 70; i++) sow(wire, true);
     }
+    run();
   }
   function run() {
     if (!frame && !calm.matches) {
@@ -226,34 +258,34 @@
   function step(now) {
     const dt = Math.min(0.05, (now - last) / 1000);
     last = now;
-    const busy = [...wires.values()].filter((w) => w.path.classList.contains('busy'));
-    for (const w of busy) if (Math.random() < dt * 34) emit(w);
+    for (const w of wires.values()) if (Math.random() < dt * (card ? 9 : 17)) sow(w);
     const canvas = $('sparks');
     const g = canvas.getContext('2d');
     g.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
     g.clearRect(0, 0, canvas.width, canvas.height);
     const born = [];
-    sparks = sparks.filter((s) => {
+    seeds = seeds.filter((s) => {
       s.t += dt * s.speed;
       if (s.free) {
         s.x += s.vx * dt;
         s.y += s.vy * dt;
         g.globalAlpha = Math.max(0, 1 - s.t);
       } else {
-        const { path, length } = s.w;
-        const at = (t) => path.getPointAtLength(length * (s.reverse ? 1 - t : t));
+        const { path, length } = s.wire;
+        const at = (t) => path.getPointAtLength(length * (s.back ? 1 - t : t));
         const p = at(Math.min(1, s.t));
         const q = at(Math.min(1, s.t + 0.01));
         const d = Math.hypot(q.x - p.x, q.y - p.y) || 1;
-        const spread = s.side * (0.4 + Math.sin(Math.PI * Math.min(1, s.t)));
+        const spread = s.side * Math.sin(Math.PI * Math.min(1, s.t * 0.9 + 0.1));
         s.x = p.x + ((q.y - p.y) / d) * spread;
         s.y = p.y - ((q.x - p.x) / d) * spread;
-        g.globalAlpha = 0.9;
-        if (s.t >= 1 && !s.reverse) {
-          for (let i = 0; i < 3; i++) {
+        g.globalAlpha = Math.min(1, s.t * 6);
+        if (s.t >= 1) {
+          for (let i = 0; i < 2; i++) {
             const a = Math.random() * Math.PI * 2;
-            const v = 25 + Math.random() * 60;
-            born.push({ free: true, t: 0, speed: 1.1, x: s.x, y: s.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: s.r * 0.75, color: s.color });
+            const v = (30 + Math.random() * 38) * scale;
+            const [cos, sin] = [Math.cos(a), Math.sin(a)];
+            born.push({ free: true, t: 0, speed: 0.8, x: p.x + cos * SIZE.r, y: p.y + sin * SIZE.r, vx: cos * v, vy: sin * v, r: s.r * 0.8, color: s.color });
           }
         }
       }
@@ -263,8 +295,8 @@
       g.fill();
       return s.t < 1;
     });
-    sparks.push(...born);
-    frame = busy.length || sparks.length ? requestAnimationFrame(step) : 0;
+    seeds.push(...born);
+    frame = wires.size || seeds.length ? requestAnimationFrame(step) : 0;
     if (!frame) g.clearRect(0, 0, canvas.width, canvas.height);
   }
 
@@ -272,17 +304,17 @@
 
   function aggregate() {
     const { totals } = state;
-    if (period === 'all') return { all: totals.all, by_target: totals.by_target };
+    const span = card ? 'today' : period;
+    if (span === 'all') return { all: totals.all, by_target: totals.by_target };
     const sum = { all: null, by_target: {} };
     const add = (a, b) => {
-      if (!b) return a;
-      const r = a ?? { runs: 0, duration_ms: 0, steps: 0, by_status: {}, tokens: {} };
-      for (const k of ['runs', 'duration_ms', 'steps']) r[k] += b[k];
+      const r = a ?? { runs: 0, duration_ms: 0, by_status: {}, tokens: {} };
+      for (const k of ['runs', 'duration_ms']) r[k] += b[k];
       for (const [k, v] of Object.entries(b.tokens)) r.tokens[k] = (r.tokens[k] ?? 0) + v;
       for (const [k, v] of Object.entries(b.by_status)) r.by_status[k] = (r.by_status[k] ?? 0) + v;
       return r;
     };
-    for (const key of lastDays(period === 'today' ? 1 : 7)) {
+    for (const key of lastDays(span === 'today' ? 1 : 7)) {
       const day = totals.by_day[key];
       if (!day) continue;
       sum.all = add(sum.all, day.all);
@@ -300,78 +332,89 @@
   }
 
   function renderUsage() {
-    const { all, by_target } = aggregate();
-    const runs = all?.runs ?? 0;
-    const t = all?.tokens ?? {};
-    const figure = (name, value, note) => el('div', {}, el('dt', {}, name), el('dd', {}, value, note ? el('small', {}, note) : null));
-    $('figures').replaceChildren(
-      figure(T.runs, num(runs), runs ? T.done(all.by_status.completed ?? 0) : null),
-      figure(T.fresh, num(all ? fresh(t) : 0), runs ? T.freshNote(num(t.input_uncached + t.cache_write), num(t.output), num(t.thinking)) : null),
-      figure(T.cache, num(t.cache_read ?? 0), runs ? T.cacheNote : null),
-      figure(T.time, runs ? time(all.duration_ms / runs) : '0'),
-      figure(T.steps, runs ? (all.steps / runs).toLocaleString(locale(), { maximumFractionDigits: 1 }) : '0'),
-    );
-    const max = Math.max(1, ...AGENTS.map((a) => fresh(by_target[a]?.tokens)));
-    $('agents').replaceChildren(...AGENTS.map((a) => {
-      const value = fresh(by_target[a]?.tokens);
-      const bar = el('i', { color: a });
-      bar.style.width = `${(value / max) * 100}%`;
-      return el('div', { className: 'agent' }, el('span', {}, NAMES[a]), el('div', {}, bar), el('span', {}, num(value)));
-    }));
-    renderDays();
-  }
+    const { all } = aggregate();
+    const pairs = all?.runs ? [[T.done, T.of(all.by_status.completed ?? 0, all.runs)], [T.time, time(all.duration_ms / all.runs)], [T.cache, num(all.tokens.cache_read)]] : [];
+    $('figures').replaceChildren(...pairs.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]), ...(state.totals_partial ? [el('dt', {}, T.partial)] : []));
 
-  function renderDays() {
-    const days = lastDays(14);
+    const days = lastDays(7);
     const value = (key, a) => fresh(state.totals.by_day[key]?.by_target[a]?.tokens);
-    const totals = days.map((d) => AGENTS.reduce((s, a) => s + value(d, a), 0));
-    const width = Math.max(280, $('days').clientWidth);
-    const [height, base, left] = [170, 146, 44];
-    const peak = Math.max(...totals, 1);
-    const unit = 10 ** Math.floor(Math.log10(peak));
-    const top = peak <= 1 ? 1000 : [1, 2, 5, 10].map((m) => m * unit).find((v) => v >= peak);
-    const root = svg('svg', { viewBox: `0 0 ${width} ${height}`, role: 'group', 'aria-label': T.byDay });
-    for (const part of [0, 0.5, 1]) {
-      const y = base - part * (base - 10);
-      root.append(svg('line', { class: 'grid', x1: left, x2: width, y1: y, y2: y }), svg('text', { x: left - 8, y: y + 4, 'text-anchor': 'end' }, num(top * part)));
-    }
-    const slot = (width - left) / days.length;
-    days.forEach((key, i) => {
+    const sums = days.map((d) => AGENTS.reduce((s, a) => s + value(d, a), 0));
+    const peak = Math.max(...sums, 1);
+    const unit = peak >= 1e6 ? 1e6 : peak >= 1e4 ? 1e3 : 1; // one unit for all bars, or the numbers cannot be compared
+    $('days-title').textContent = `${T.byDay}, ${T.units[unit]}`;
+    $('days').replaceChildren(...days.map((key, i) => {
       const date = new Date(`${key}T12:00`);
-      let y = base;
-      const x = left + slot * i + slot * 0.2;
-      for (const a of AGENTS) {
-        const h = (value(key, a) / top) * (base - 10);
-        if (h < 0.5) continue;
-        root.append(svg('rect', { x, y: y - h, width: slot * 0.6, height: Math.max(1, h - 2), rx: 2, fill: `var(--${a})` }));
-        y -= h;
-      }
-      if (i % 2 === 1) root.append(svg('text', { x: x + slot * 0.3, y: height - 6, 'text-anchor': 'middle' }, date.toLocaleDateString(locale(), { day: 'numeric', month: 'numeric' })));
-      const lines = [date.toLocaleDateString(locale(), { day: 'numeric', month: 'long' }), `${T.runs}: ${state.totals.by_day[key]?.all.runs ?? 0}`, ...AGENTS.map((a) => `${NAMES[a]}: ${num(value(key, a))}`)];
-      const hit = svg('rect', { class: 'hit', x: left + slot * i, y: 6, width: slot, height: base - 6, tabindex: 0, role: 'img', 'aria-label': lines.join(', ') });
+      const lines = [date.toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'long' }), ...AGENTS.map((a) => `${NAMES[a]}: ${num(value(key, a))}`), `${T.tasks}: ${state.totals.by_day[key]?.all.runs ?? 0}`];
+      const bars = el('div', { className: 'bars' }, el('span', {}, sums[i] ? (sums[i] / unit).toLocaleString(locale(), { maximumFractionDigits: unit > 1 && sums[i] < 100 * unit ? 1 : 0 }) : ''), ...AGENTS.filter((a) => value(key, a) > 0).map((a) => {
+        const bar = el('i', { color: a });
+        bar.style.height = `${(value(key, a) / peak) * 80}px`;
+        return bar;
+      }));
+      const day = el('div', { className: 'day', tabIndex: 0, role: 'img', 'aria-label': lines.join(', ') }, bars, String(date.getDate()));
       const show = () => {
         const tip = $('tip');
-        const box = hit.getBoundingClientRect();
+        const at = day.getBoundingClientRect();
         tip.textContent = lines.join('\n');
         tip.hidden = false;
-        tip.style.left = `${Math.min(innerWidth - tip.offsetWidth - 8, box.left + box.width / 2 + 10)}px`;
-        tip.style.top = `${box.top}px`;
+        tip.style.left = `${Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, at.left + at.width / 2 - tip.offsetWidth / 2))}px`;
+        tip.style.top = `${at.top - tip.offsetHeight - 6}px`;
       };
       const hide = () => { $('tip').hidden = true; };
-      hit.addEventListener('pointerenter', show);
-      hit.addEventListener('focus', show);
-      hit.addEventListener('pointerleave', hide);
-      hit.addEventListener('blur', hide);
-      root.append(hit);
-    });
+      for (const [name, fn] of [['pointerenter', show], ['focus', show], ['pointerleave', hide], ['blur', hide]]) day.addEventListener(name, fn);
+      return day;
+    }));
     $('tip').hidden = true;
-    $('days').replaceChildren(root, el('div', { className: 'legend' }, ...AGENTS.map((a) => el('span', {}, el('span', { className: 'dot', color: a }), NAMES[a]))));
+
+    const since = period === 'all' ? '' : lastDays(period === 'today' ? 1 : 7)[0];
+    const costly = state.recent.filter((r) => r.tokens && dayKey(new Date(r.finished_at)) >= since).sort((a, b) => fresh(b.tokens) - fresh(a.tokens)).slice(0, 3);
+    $('costly').replaceChildren(...(costly.length ? [el('h3', {}, T.costly)] : []), ...costly.map((r) => el('button', { type: 'button', className: 'row', data: { inspect: r.job_id } }, el('span', { className: 'dot', color: r.target }), el('span', { className: 'grow' }, el('b', {}, titleOf(r))), el('span', { className: 'end' }, num(fresh(r.tokens))))));
   }
 
   // --- tasks ---
 
+  function row(r) {
+    const active = ACTIVE.includes(r.status);
+    const open = expanded === r.job_id;
+    const started = new Date(r.started_at);
+    const old = dayKey(started) < lastDays(2)[0];
+    const at = old ? started.toLocaleDateString(locale(), { day: 'numeric', month: 'short' }) : clock(r.started_at);
+    const end = active ? el('span', { className: 'end', data: { since: r.started_at } }) : el('span', { className: `end${BAD.includes(r.status) ? ' bad' : ''}` }, r.status === 'completed' ? (r.tokens ? num(fresh(r.tokens)) : '') : T.st[r.status]);
+    const line = el(
+      'button', { type: 'button', className: `row${active ? ' busy' : ''}`, 'aria-expanded': String(open), data: { id: r.job_id } },
+      el('span', { className: 'ava', color: r.target }, glyph(r.target)),
+      el('span', { className: 'grow' }, el('b', {}, titleOf(r)), el('small', {}, card ? `${at}${AGENTS.includes(r.caller) || r.caller === 'user' ? `, ${asked(r).slice(NAMES[r.target].length + 1)}` : ''}` : `${asked(r)}, ${at}, ${r.project_name}${r.mode === 'write' ? `, ${T.write}` : ''}`)),
+      end,
+    );
+    return open ? [line, answer(r)] : [line];
+  }
+
+  function reason(r) {
+    return T.why[r.error_code] ?? r.error ?? T.st[r.status];
+  }
+
+  function answer(r) {
+    const full = records.get(r.job_id);
+    const text = full === undefined ? T.loading : full === null ? T.gone : full.response ?? (full.error ? reason(full) : full.events.at(-1)?.summary ?? T.noAnswer);
+    const copy = full?.response ? el('button', { type: 'button', className: 'pill', data: { copy: r.job_id } }, T.copy) : null;
+    return el('div', { className: 'answer' }, el('div', { className: 'text' }, text), el('div', { className: 'actions' }, copy, el('button', { type: 'button', className: 'pill', data: { inspect: r.job_id } }, T.more), ACTIVE.includes(r.status) ? null : el('span', { className: 'muted' }, time(tookMs(r)))));
+  }
+
+  /** Redraws only on a real change: otherwise the selection and the scroll position inside an answer are lost. */
+  function put(root, key, build) {
+    const mark = JSON.stringify([lang, expanded, records.get(expanded)?.updated_at ?? records.has(expanded), key]);
+    if (root.dataset.mark === mark) return;
+    const focused = root.contains(document.activeElement) ? document.activeElement.dataset : null;
+    const scroll = root.querySelector('.answer .text')?.scrollTop ?? 0;
+    root.replaceChildren(...build());
+    root.dataset.mark = mark;
+    const text = root.querySelector('.answer .text');
+    if (text) text.scrollTop = scroll;
+    if (focused?.id) root.querySelector(`[data-id="${focused.id}"]`)?.focus({ preventScroll: true });
+    tick();
+  }
+
   function options(select, first, items) {
-    const value = select.value;
+    const { value } = select;
     const wanted = JSON.stringify([first, items]);
     if (select.dataset.items === wanted) return;
     select.dataset.items = wanted;
@@ -379,144 +422,199 @@
     select.value = items.some(([v]) => v === value) ? value : '';
   }
 
-  function renderTasks() {
-    const runs = [...state.active, ...state.recent];
-    options($('f-target'), T.anyAgent, AGENTS.map((a) => [a, NAMES[a]]));
-    options($('f-status'), T.anyStatus, Object.entries(T.st));
-    options($('f-mode'), T.anyMode, [['read', T.read], ['write', T.write]]);
-    options($('f-project'), T.anyProject, [...new Set(runs.map((r) => r.project_name))].sort().map((p) => [p, p]));
-    $('filters').hidden = !runs.length;
-    const list = $('list');
-    if (!runs.length) {
-      list.replaceChildren(el('div', { className: 'empty' }, el('h3', {}, T.emptyTitle), el('p', {}, T.emptyText), el('q', {}, T.emptyQuote)));
+  const essence = (runs) => runs.map((r) => [r.job_id, r.status, r.updated_at]);
+
+  function renderLists() {
+    if (!state) return;
+    if (card) {
+      put($('now'), essence(state.active), () => (state.active.length ? state.active.map((r) => el('div', { className: 'now' }, el('span', { className: 'ava', color: r.target }, glyph(r.target)), el('span', { className: 'grow' }, el('b', {}, NAMES[r.target]), el('span', { className: 'muted' }, asked(r).slice(NAMES[r.target].length)), el('p', {}, titleOf(r))), el('span', { className: 'muted', data: { since: r.started_at } }))) : [el('p', {}, T.idle)]));
+      const shown = state.recent.slice(0, state.active.length > 2 ? 3 : 4);
+      $('recent-title').hidden = !shown.length;
+      put($('recent'), [essence(shown), lastDays(1)], () => (shown.length ? shown.flatMap(row) : state.active.length ? [] : [el('div', { className: 'empty' }, T.emptyText, el('q', {}, T.emptyQuote))]));
       return;
     }
-    const [text, target, status, mode, project] = ['text', 'target', 'status', 'mode', 'project'].map((k) => $(`f-${k}`).value.trim().toLowerCase());
-    const shown = runs.filter((r) => (!target || r.target === target) && (!status || r.status === status) && (!mode || r.mode === mode)
-      && (!project || r.project_name.toLowerCase() === project) && (!text || `${r.prompt_preview} ${r.project_name} ${r.job_id} ${r.error ?? ''}`.toLowerCase().includes(text)));
-    const focused = document.activeElement?.dataset?.id;
-    const head = el('div', { className: 'row head' }, ...T.cols.map((c, i) => el('span', { className: ['when', 'route', '', '', 'n', 'n steps', 'n'][i] }, c)));
-    list.replaceChildren(...(shown.length ? [head] : [el('p', { className: 'empty' }, T.none)]), ...shown.map((r) => {
-      const row = el(
-        'button', { type: 'button', className: 'row', 'aria-current': String(r.job_id === selected) },
-        el('span', { className: 'when' }, when(r.started_at)),
-        el('span', { className: 'route' }, el('span', { className: 'dot', color: place(r.caller) }), `${nameOf(r.caller)} → `, el('span', { className: 'dot', color: r.target }), NAMES[r.target]),
-        el('span', { className: 'what' }, el('b', {}, r.prompt_preview.replace(/\s+/g, ' ')), el('span', {}, `${r.project_name}, ${T[r.mode]}`)),
-        el('span', { className: `status ${r.status}` }, T.st[r.status]),
-        el('span', { className: 'n took' }, time(tookMs(r))),
-        el('span', { className: 'n steps' }, String(r.steps)),
-        el('span', { className: 'n' }, r.tokens ? num(fresh(r.tokens)) : ''),
-      );
-      row.dataset.id = r.job_id;
-      return row;
-    }));
-    if (focused) list.querySelector(`[data-id="${focused}"]`)?.focus({ preventScroll: true });
+    const runs = allRuns();
+    options($('f-target'), T.anyAgent, AGENTS.map((a) => [a, NAMES[a]]));
+    options($('f-status'), T.anyStatus, Object.entries(T.st));
+    options($('f-project'), T.anyProject, [...new Set(runs.map((r) => r.project_name))].sort().map((p) => [p, p]));
+    $('filters').hidden = !runs.length;
+    const [target, status, project] = ['target', 'status', 'project'].map((k) => $(`f-${k}`).value);
+    const text = $('f-text').value.trim().toLowerCase();
+    const shown = runs.filter((r) => (!target || r.target === target) && (!status || r.status === status) && (!project || r.project_name === project)
+      && (!text || `${r.prompt_preview} ${r.project_name} ${r.job_id} ${r.error ?? ''}`.toLowerCase().includes(text)));
+    const [yesterday, today] = lastDays(2);
+    put($('list'), [essence(shown), today], () => {
+      if (!runs.length) return [el('div', { className: 'empty' }, el('b', {}, T.emptyTitle), T.emptyText, el('q', {}, T.emptyQuote))];
+      if (!shown.length) return [el('p', { className: 'empty' }, T.none)];
+      const groups = [[T.running, []], [T.today, []], [T.yesterday, []], [T.earlier, []]];
+      for (const r of shown) {
+        const day = dayKey(new Date(r.started_at));
+        groups[ACTIVE.includes(r.status) ? 0 : day === today ? 1 : day === yesterday ? 2 : 3][1].push(r);
+      }
+      return groups.filter(([, list]) => list.length).flatMap(([name, list]) => [el('h3', {}, name), ...list.flatMap(row)]);
+    });
   }
 
-  // --- inspector ---
+  async function copyText(text) {
+    if (native) return post({ do: 'copy', text });
+    return navigator.clipboard?.writeText(text);
+  }
 
-  function open(id) {
-    returnFocus = id;
+  // --- side panel with everything about one task ---
+
+  function inspect(id) {
+    if (card) return post({ do: 'open', id });
     selected = id;
-    details = null;
     $('inspector').hidden = false;
-    renderInspector(T.loading);
+    renderInspector();
     $('inspector').scrollTop = 0;
     $('inspector').focus();
-    renderTasks();
-    loadDetails();
+    return loadRecord(id);
   }
   function close() {
+    const id = selected;
     selected = null;
     $('inspector').hidden = true;
-    renderTasks();
-    $('list').querySelector(`[data-id="${returnFocus}"]`)?.focus();
+    $('list').querySelector(`[data-id="${id}"]`)?.focus({ preventScroll: true });
   }
 
-  function renderInspector(message = null) {
+  function renderInspector() {
     const root = $('inspector');
-    const button = el('button', { type: 'button', className: 'close', onclick: close }, T.close);
-    const r = details;
-    if (!r || message) {
-      root.replaceChildren(el('header', {}, el('h2', { id: 'i-title' }, message ?? T.loading), button));
+    const button = el('button', { type: 'button', className: 'pill', onclick: close }, T.close);
+    const r = records.get(selected);
+    if (!r) {
+      root.replaceChildren(el('header', {}, el('h2', { id: 'i-title' }, r === null ? T.gone : T.loading), button));
       return;
     }
     const wasOpen = root.querySelector('details')?.open ?? false;
     const scroll = root.scrollTop;
     const t = r.tokens;
+    const active = ACTIVE.includes(r.status);
     const facts = [
-      [T.f.status, el('span', { className: `status ${r.status}` }, T.st[r.status])],
-      [T.f.project, r.cwd], [T.f.mode, T[r.mode]], [T.f.model, r.actual_model ?? T.notNamed], [T.f.took, el('span', { className: 'took-now' }, time(tookMs(r)))],
+      [T.f.status, el('span', { className: BAD.includes(r.status) ? 'bad' : '' }, T.st[r.status])],
+      [T.f.took, active ? el('span', { data: { since: r.started_at } }) : time(tookMs(r))],
+      [T.f.project, r.cwd], [T.f.mode, T[r.mode]], [T.f.model, r.actual_model ?? T.notNamed], [T.f.steps, String(r.steps)],
       t ? [T.f.tokens, T.tok(num(fresh(t) - t.cache_write), num(t.cache_read), num(t.cache_write))] : null,
       r.changed_files?.length ? [T.f.files, el('pre', {}, r.changed_files.join('\n'))] : null,
       r.worktree_path ? [T.f.tree, r.worktree_path] : null,
       r.exit_code ? [T.f.exit, String(r.exit_code)] : null,
     ].filter(Boolean);
+    const problems = [...(r.error ? [...new Set([reason(r), r.error])] : []), ...(r.warnings ?? [])];
     root.replaceChildren(
-      el('header', {}, el('h2', { id: 'i-title' }, `${nameOf(r.caller)} → ${NAMES[r.target]}, ${when(r.started_at)}`), button),
-      ...(r.error ? [el('p', { className: 'problem' }, r.error)] : []),
-      ...(r.warnings ?? []).map((w) => el('p', { className: 'problem' }, w)),
+      el('header', {}, el('h2', { id: 'i-title' }, `${asked(r)}, ${clock(r.started_at)}`), button),
+      ...problems.map((text) => el('p', { className: 'problem' }, text)),
       el('dl', {}, ...facts.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])),
       el('h3', {}, T.prompt), el('pre', {}, r.prompt),
+      ...(r.response || active ? [el('h3', {}, T.answer), r.response ? el('pre', {}, r.response) : el('p', { className: 'muted' }, T.noAnswer)] : []),
+      ...(r.response ? [el('p', {}, el('button', { type: 'button', className: 'pill', style: 'margin-top:10px', data: { copy: r.job_id } }, T.copy))] : []),
       el('h3', {}, T.course), r.events.length ? el('ol', {}, ...r.events.map((e) => el('li', {}, el('time', {}, clock(e.ts, true)), el('span', {}, e.summary)))) : el('p', { className: 'muted' }, T.noSteps),
-      ...(r.response || ACTIVE.includes(r.status) ? [el('h3', {}, T.answer), r.response ? el('pre', {}, r.response) : el('p', { className: 'muted' }, T.noAnswer)] : []),
       el('h3', {}, T.raw), el('details', { open: wasOpen }, el('summary', {}, r.job_id), el('pre', { className: 'raw' }, JSON.stringify(r, null, 2))),
     );
     root.scrollTop = scroll;
+    tick();
+  }
+
+  // --- settings, only in the Mac app ---
+
+  function renderSettings() {
+    $('settings').replaceChildren(
+      el('h2', {}, T.settings),
+      ...['side', 'notify', 'login'].flatMap((key) => [
+        el('label', {}, T.set[key], el('input', { type: 'checkbox', role: 'switch', checked: Boolean(settings?.[key]), onchange: (e) => post({ do: 'set', key, value: e.target.checked }) })),
+        key === 'notify' && settings?.notify && settings.denied ? el('p', {}, T.denied) : null,
+      ]).filter(Boolean),
+      el('button', { type: 'button', className: 'main', onclick: () => showSettings(false) }, T.back),
+    );
+  }
+  function showSettings(on) {
+    $('settings').hidden = !on;
+    for (const id of ['scene', 'card', 'gear']) $(id).hidden = on;
+    if (on) renderSettings();
+    else if (state) render();
   }
 
   // --- page ---
 
   function renderStatic() {
     document.documentElement.lang = lang;
-    document.title = T.title;
-    for (const [id, text] of [['title', T.title], ['lang', T.other], ['usage-title', T.usage], ['tasks-title', T.tasks], ['agents-title', T.byAgent], ['days-title', T.byDay]]) $(id).textContent = text;
+    for (const [id, text] of [['lang', T.other], ['gear', T.settings], ['tasks-title', T.tasks], ['recent-title', T.recent], ['expand', T.expand]]) $(id).textContent = text;
     $('f-text').placeholder = T.search;
-    for (const [id, label] of [['f-text', T.search], ['f-target', T.anyAgent], ['f-status', T.anyStatus], ['f-mode', T.anyMode], ['f-project', T.anyProject], ['period', T.usage]]) $(id).setAttribute('aria-label', label);
-    $('period').replaceChildren(...['today', 'week', 'all'].map((p) => el('button', { type: 'button', 'aria-pressed': String(p === period), onclick: () => { period = p; renderStatic(); renderUsage(); } }, T[p])));
+    for (const [id, label] of [['f-text', T.search], ['f-target', T.anyAgent], ['f-status', T.anyStatus], ['f-project', T.anyProject], ['period', T.tokens]]) $(id).setAttribute('aria-label', label);
+    $('period').replaceChildren(...['today', 'week', 'all'].map((p) => el('button', { type: 'button', 'aria-pressed': String(p === period), onclick: () => { period = p; renderStatic(); if (state) render(); } }, T[p])));
   }
   function render() {
     layout();
-    document.querySelector('.usage').hidden = !state.totals.all?.runs; // zeros say nothing, the hint below does
-    renderUsage();
-    renderTasks();
-    if (state.totals_partial) $('figures').append(el('p', { className: 'muted' }, T.partial));
+    if (!card) {
+      document.querySelector('.usage').hidden = !state.totals.all?.runs; // zeros say nothing, the hint does
+      renderUsage();
+    }
+    renderLists();
     run();
   }
 
+  $('word').append(wordmark());
   $('lang').onclick = () => {
     lang = lang === 'ru' ? 'en' : 'ru';
     T = TEXT[lang];
     stored('lang', lang);
+    post({ do: 'set', key: 'lang', value: lang });
     renderStatic();
     if (state) render();
     if (selected) renderInspector();
   };
-  $('list').onclick = (e) => {
-    const id = e.target.closest('[data-id]')?.dataset.id;
-    if (id) open(id);
-  };
-  $('filters').oninput = renderTasks;
+  $('gear').onclick = () => showSettings(true);
+  $('expand').onclick = () => post({ do: 'open' });
+  document.addEventListener('click', (e) => {
+    const { id, copy, inspect: more } = e.target.closest('[data-id], [data-copy], [data-inspect]')?.dataset ?? {};
+    if (more) inspect(more);
+    else if (copy) {
+      copyText(records.get(copy)?.response ?? '');
+      const button = e.target;
+      button.textContent = T.copied;
+      setTimeout(() => { button.textContent = T.copy; }, 1500);
+    } else if (id) {
+      expanded = expanded === id ? null : id;
+      renderLists();
+      if (expanded) loadRecord(id).then(() => document.querySelector('.answer')?.scrollIntoView({ block: 'nearest' }));
+    }
+  });
+  $('filters').oninput = renderLists;
   $('filters').onsubmit = (e) => e.preventDefault();
-  addEventListener('keydown', (e) => { if (e.key === 'Escape' && selected) close(); });
-  addEventListener('resize', () => { sparks = []; if (state) { layout(); renderDays(); } });
+  addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (selected) close();
+    else if (card) post({ do: 'close' });
+  });
+  addEventListener('resize', () => { seeds = []; if (state) layout(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
 
+  // The Mac app calls these.
+  window.satorBridge = {
+    poll,
+    inspect,
+    settings(next) {
+      settings = next;
+      if (next.lang && next.lang !== lang && TEXT[next.lang]) {
+        lang = next.lang;
+        T = TEXT[lang];
+        renderStatic();
+        if (state) render();
+      }
+      if (!$('settings').hidden) renderSettings();
+    },
+    openSettings: () => showSettings(true),
+    reset() {
+      expanded = null;
+      showSettings(false);
+      poll();
+    },
+  };
+
+  if (card) new ResizeObserver(() => post({ do: 'height', value: Math.ceil(document.body.getBoundingClientRect().height) })).observe(document.body);
   renderStatic();
+  layout();
+  post({ do: 'ready' });
   poll();
-  let ticks = 0;
-  // A covered window still feeds the number on the Dock icon, only less often.
-  setInterval(() => { if (!document.hidden || ticks++ % 5 === 0) poll(); }, 2000);
-  setInterval(() => {
-    if (document.hidden || !state?.active.length) return;
-    updateScene();
-    for (const r of state.active) {
-      const cell = $('list').querySelector(`[data-id="${r.job_id}"] .took`);
-      if (cell) cell.textContent = time(tookMs(r));
-    }
-    if (details && ACTIVE.includes(details.status)) {
-      const cell = $('inspector').querySelector('.took-now');
-      if (cell) cell.textContent = time(tookMs(details));
-    }
-  }, 1000);
+  setInterval(() => { if (!document.hidden) poll(); }, 2000);
+  setInterval(() => { if (!document.hidden && state?.active.length) tick(); }, 1000);
 })();

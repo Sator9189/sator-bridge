@@ -4,47 +4,53 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' file:; style-src 'self' file: 'unsafe-inline'; img-src data:">
-<title>Sator Bridge</title>
+<title>SATOR BRIDGE</title>
 <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
 <header class="bar">
-  <h1 id="title"></h1>
-  <p id="live" role="status"></p>
-  <button id="lang" type="button"></button>
+  <h1 id="word"></h1>
+  <button class="window-only quiet" id="lang" type="button"></button>
+  <div class="window-only switch" id="period" role="group"></div>
+  <button class="card-only quiet" id="gear" type="button"></button>
 </header>
 
-<section id="scene" aria-labelledby="title">
+<section id="scene" aria-labelledby="word">
   <svg id="wires" aria-hidden="true"></svg>
   <canvas id="sparks" aria-hidden="true"></canvas>
   <div id="nodes"></div>
+  <p id="sum"><b></b><span></span></p>
 </section>
+<p id="live" role="status"></p>
 
-<main>
-  <section class="usage" aria-labelledby="usage-title">
-    <div class="usage-head">
-      <h2 id="usage-title"></h2>
-      <div class="switch" id="period" role="group"></div>
-    </div>
-    <dl id="figures"></dl>
-    <div class="charts">
-      <figure><figcaption id="agents-title"></figcaption><div id="agents"></div></figure>
-      <figure><figcaption id="days-title"></figcaption><div id="days"></div></figure>
-    </div>
-  </section>
-
+<main class="window-only">
   <section class="tasks" aria-labelledby="tasks-title">
-    <h2 id="tasks-title"></h2>
-    <form id="filters">
-      <input type="search" id="f-text">
-      <select id="f-target"></select>
-      <select id="f-status"></select>
-      <select id="f-mode"></select>
-      <select id="f-project"></select>
-    </form>
+    <div class="tasks-head">
+      <h2 id="tasks-title"></h2>
+      <form id="filters">
+        <input type="search" id="f-text">
+        <select id="f-target"></select>
+        <select id="f-status"></select>
+        <select id="f-project"></select>
+      </form>
+    </div>
     <div id="list"></div>
   </section>
+  <section class="usage" aria-labelledby="days-title">
+    <h2 id="days-title"></h2>
+    <div id="days"></div>
+    <dl id="figures"></dl>
+    <div id="costly"></div>
+  </section>
 </main>
+
+<section class="card-only" id="card">
+  <div id="now"></div>
+  <h2 id="recent-title"></h2>
+  <div id="recent"></div>
+  <button id="expand" class="main" type="button"></button>
+</section>
+<section id="settings" hidden></section>
 
 <aside id="inspector" hidden tabindex="-1" aria-labelledby="i-title"></aside>
 <div id="tip" hidden></div>

@@ -13,7 +13,8 @@ const source = (name) => fileURLToPath(new URL(`../${name}`, import.meta.url));
 const BUNDLE_ID = 'local.sator-bridge.dashboard';
 const { version } = JSON.parse(fs.readFileSync(source('package.json'), 'utf8'));
 
-const NAMES = { en: 'Sator Bridge', ru: 'Мост агентов' };
+const NAME = 'SATOR BRIDGE';
+const LANGUAGES = ['en', 'ru'];
 
 /** The page must lie beside state.js: a page opened from disk may load only scripts next to it. */
 export function installDashboard(home) {
@@ -33,7 +34,7 @@ const xml = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
 export function infoPlist({ home, lang }) {
   const values = {
-    CFBundleIdentifier: BUNDLE_ID, CFBundleName: NAMES[lang], CFBundleDisplayName: NAMES[lang], CFBundleExecutable: 'dashboard', CFBundleIconFile: 'icon',
+    CFBundleIdentifier: BUNDLE_ID, CFBundleName: NAME, CFBundleDisplayName: NAME, CFBundleExecutable: 'dashboard', CFBundleIconFile: 'icon',
     CFBundlePackageType: 'APPL', CFBundleShortVersionString: version, CFBundleDevelopmentRegion: lang, LSMinimumSystemVersion: '12.0', BridgeHome: home, BridgeLanguage: lang,
   };
   const rows = Object.entries(values).map(([k, v]) => `  <key>${k}</key><string>${xml(v)}</string>`).join('\n');
@@ -49,12 +50,12 @@ ${rows}
 /** Builds the app on this Mac, so it needs no download and no developer signature. Returns its path. */
 export async function buildApp({ home, dir = path.join(os.homedir(), 'Applications'), lang = 'en' }) {
   if (process.platform !== 'darwin') throw new GuardError('bad_input', 'The app is for macOS only. Use: sator-bridge dashboard');
-  if (!NAMES[lang]) throw new GuardError('bad_input', `--lang must be one of: ${Object.keys(NAMES).join(', ')}.`);
+  if (!LANGUAGES.includes(lang)) throw new GuardError('bad_input', `--lang must be one of: ${LANGUAGES.join(', ')}.`);
   const compiler = await exec('/usr/bin/xcrun', ['--find', 'swiftc']).then((r) => r.stdout.trim(), () => null);
   if (!compiler) throw new GuardError('bad_input', 'The Swift compiler is missing. Install it with "xcode-select --install", or use: sator-bridge dashboard');
 
   const folder = path.resolve(dir);
-  const target = path.join(folder, `${NAMES[lang]}.app`);
+  const target = path.join(folder, `${NAME}.app`);
   if (fs.existsSync(target) && !readOr(path.join(target, 'Contents/Info.plist')).includes(BUNDLE_ID)) {
     throw new GuardError('bad_input', `${target} is another program, choose a different folder with --dir.`);
   }

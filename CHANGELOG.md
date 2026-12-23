@@ -20,3 +20,4 @@
 - Added `setup` and `uninstall`: connect the bridge to all three agents and remove it again, with backups, `--dry-run` and `--only`.
 - Added the shared skill `skill/SKILL.md`.
 - Added the live dashboard: agents and the traffic between them, usage by agent and day, task list with filters and full records. `dashboard` opens it in the browser, `app` builds it as a Mac app. No server, no network.
+- Redesigned the dashboard as SATOR BRIDGE: the agents stand on an arch, tasks fly along it. The Mac app now lives in the menu bar with a card of the latest numbers, has an optional tab at the edge of the screen, messages about finished tasks and a start at login. The number of runs per direction and the filter by mode are gone.
