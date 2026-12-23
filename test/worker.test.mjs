@@ -267,3 +267,11 @@ test('runner: the original prompt does not stay on disk when the worker dies ear
   assert.equal((await s.runner.waitForTask(run.job_id, 5)).status, 'lost');
   assert.equal(fs.existsSync(file), false);
 });
+
+test('runner: waiting ends when a worker never reported', async (t) => {
+  const s = setup(t, 'hang');
+  const run = await s.runner.store.createRun({ ...s.task, mode: 'read' });
+  const old = { ...run, started_at: new Date(Date.now() - 120_000).toISOString() };
+  fs.writeFileSync(s.runner.store.recordFile(run.job_id), JSON.stringify(old));
+  assert.equal((await s.runner.waitForTask(run.job_id, 4)).status, 'lost');
+});
