@@ -2,7 +2,8 @@
 // Command line entry point.
 import fs from 'node:fs';
 import { parseArgs } from 'node:util';
-import { ConfigError } from '../src/config.mjs';
+import { buildApp, installDashboard, openFile } from '../src/app.mjs';
+import { bridgeHome, ConfigError } from '../src/config.mjs';
 import { assertNotNested, GuardError } from '../src/guards.mjs';
 import { serve } from '../src/mcp-server.mjs';
 import { isFinished, Runner } from '../src/runner.mjs';
@@ -14,6 +15,8 @@ const HELP = `Usage:
   sator-bridge setup [--dry-run] [--only <agents>]       connect the bridge to the agents
   sator-bridge uninstall [--dry-run] [--only <agents>]   remove it from them
 
+  sator-bridge dashboard                 open the live dashboard in the browser
+  sator-bridge app [--dir <folder>] [--lang <en|ru>]     build the dashboard as a Mac app
   sator-bridge run --target <claude|codex|agy> --prompt <text> [options]
   sator-bridge check <job_id> [--wait <sec>] [--json]
   sator-bridge list [--limit <n>] [--status <status>] [--target <name>] [--json]
@@ -73,6 +76,8 @@ async function main([command, ...args]) {
     check: { wait: string, json: boolean },
     list: { limit: string, status: string, target: string, json: boolean },
     cancel: { reason: string, json: boolean },
+    dashboard: {},
+    app: { dir: string, lang: string },
     doctor: { live: boolean, json: boolean },
     setup: { 'dry-run': boolean, only: string },
     uninstall: { 'dry-run': boolean, only: string },
@@ -80,6 +85,15 @@ async function main([command, ...args]) {
   if (!options) throw new GuardError('bad_input', `Unknown command "${command}".\n\n${HELP}`);
   const { values, positionals } = parseArgs({ args, options, allowPositionals: true });
   if (command === 'run' || command === 'setup' || command === 'uninstall') assertNotNested(); // before anything is created on disk
+  if (command === 'dashboard') {
+    const file = installDashboard(bridgeHome());
+    console.log(file);
+    return openFile(file);
+  }
+  if (command === 'app') {
+    console.log(await buildApp({ home: bridgeHome(), dir: values.dir, lang: values.lang }));
+    return undefined;
+  }
   if (command === 'doctor') {
     const rows = await doctor({ live: values.live });
     console.log(values.json ? JSON.stringify(rows, null, 2) : formatRows(rows));

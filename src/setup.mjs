@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { ADAPTERS } from './adapters/index.mjs';
 import { oneLine } from './adapters/common.mjs';
+import { installDashboard } from './app.mjs';
 import { bridgeHome, findBinary, loadConfig, TARGETS } from './config.mjs';
 import { childEnv, GuardError } from './guards.mjs';
 import { createLineReader } from './process.mjs';
@@ -456,6 +457,7 @@ export async function setup({ env = process.env, only, dryRun = false, log = con
     });
   });
   ok = installSkill(ctx, { dryRun, log }) && ok;
+  if (!dryRun) log(`Dashboard: ${installDashboard(ctx.home)}`);
   log(dryRun ? 'Nothing was changed (--dry-run).' : 'Restart the open chats of the agents so that they see the bridge.');
   return ok;
 }

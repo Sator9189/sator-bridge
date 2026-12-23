@@ -19,3 +19,4 @@
 - Added `doctor`: versions, logins, connection and secret protection of every agent, with `--live` for a real short request.
 - Added `setup` and `uninstall`: connect the bridge to all three agents and remove it again, with backups, `--dry-run` and `--only`.
 - Added the shared skill `skill/SKILL.md`.
+- Added the live dashboard: agents and the traffic between them, usage by agent and day, task list with filters and full records. `dashboard` opens it in the browser, `app` builds it as a Mac app. No server, no network.
