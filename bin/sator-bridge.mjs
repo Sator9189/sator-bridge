@@ -6,14 +6,21 @@ import { ConfigError } from '../src/config.mjs';
 import { assertNotNested, GuardError } from '../src/guards.mjs';
 import { serve } from '../src/mcp-server.mjs';
 import { isFinished, Runner } from '../src/runner.mjs';
+import { doctor, formatRows, setup, uninstall } from '../src/setup.mjs';
 import { runWorker } from '../src/worker.mjs';
 
 const HELP = `Usage:
+  sator-bridge doctor [--live] [--json]   check the agents, --live asks each one a short question
+  sator-bridge setup [--dry-run] [--only <agents>]       connect the bridge to the agents
+  sator-bridge uninstall [--dry-run] [--only <agents>]   remove it from them
+
   sator-bridge run --target <claude|codex|agy> --prompt <text> [options]
   sator-bridge check <job_id> [--wait <sec>] [--json]
   sator-bridge list [--limit <n>] [--status <status>] [--target <name>] [--json]
   sator-bridge cancel <job_id> [--reason <text>]
   sator-bridge mcp [--caller <name>]      MCP server over stdio, started by the agents
+
+<agents> is a list such as claude,codex
 
 Options of run:
   --mode <read|write>   read is the default
@@ -66,10 +73,26 @@ async function main([command, ...args]) {
     check: { wait: string, json: boolean },
     list: { limit: string, status: string, target: string, json: boolean },
     cancel: { reason: string, json: boolean },
+    doctor: { live: boolean, json: boolean },
+    setup: { 'dry-run': boolean, only: string },
+    uninstall: { 'dry-run': boolean, only: string },
   }[command];
   if (!options) throw new GuardError('bad_input', `Unknown command "${command}".\n\n${HELP}`);
   const { values, positionals } = parseArgs({ args, options, allowPositionals: true });
-  if (command === 'run') assertNotNested(); // before anything is created on disk
+  if (command === 'run' || command === 'setup' || command === 'uninstall') assertNotNested(); // before anything is created on disk
+  if (command === 'doctor') {
+    const rows = await doctor({ live: values.live });
+    console.log(values.json ? JSON.stringify(rows, null, 2) : formatRows(rows));
+    if (rows.some((r) => r.level === 'fail')) process.exitCode = 1;
+    return undefined;
+  }
+  if (command === 'setup' || command === 'uninstall') {
+    const only = values.only?.split(',').map((name) => targetName(name.trim())).filter(Boolean);
+    if (only && !only.length) throw new GuardError('bad_input', '--only needs the name of an agent.');
+    const ok = await (command === 'setup' ? setup : uninstall)({ dryRun: values['dry-run'] ?? false, only });
+    if (!ok) process.exitCode = 1;
+    return undefined;
+  }
   const runner = new Runner();
   for (const warning of runner.config.warnings) console.error(`Warning: ${warning}`);
 

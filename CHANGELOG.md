@@ -16,3 +16,6 @@
 - Fixed: the unmasked prompt could stay on disk after an early death of the worker.
 - Fixed: `--caller agy` slipped past the check for self calls; git variables of a surrounding hook could point the bridge at another repository.
 - Claude Code and Antigravity now get rules against reading secret files too, not only Codex.
+- Added `doctor`: versions, logins, connection and secret protection of every agent, with `--live` for a real short request.
+- Added `setup` and `uninstall`: connect the bridge to all three agents and remove it again, with backups, `--dry-run` and `--only`.
+- Added the shared skill `skill/SKILL.md`.
