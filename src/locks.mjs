@@ -41,7 +41,7 @@ export function isSameProcess(pid, startedAt) {
 }
 
 /** On Linux ps derives the start time from the uptime, so it may shift by a second. */
-function sameStart(a, b) {
+export function sameStart(a, b) {
   return a === b || Math.abs(Date.parse(`${a} UTC`) - Date.parse(`${b} UTC`)) <= 2000;
 }
 

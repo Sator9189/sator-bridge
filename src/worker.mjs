@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import { ADAPTERS } from './adapters/index.mjs';
 import { findBinary, loadConfig } from './config.mjs';
-import { changedFiles, listWorktrees, mergeBase, snapshot } from './git.mjs';
+import { changedFiles, listWorktrees, mergeBase, ownWorktree, snapshot } from './git.mjs';
 import { acquireWriteLock, childEnv, projectRoot, redactSecrets } from './guards.mjs';
 import { selfIdentity } from './locks.mjs';
 import { runProcess } from './process.mjs';
@@ -63,7 +63,7 @@ export async function runWorker(id, { env = process.env } = {}) {
     let exit = { outcome: 'cancelled', exitCode: null, signal: null, stderr: '' };
     if (!cancelled) {
       const command = adapter.buildCommand({
-        mode: run.mode, cwd: run.cwd, model: run.requested_model, prompt, timeoutSec: run.timeout_sec, useWorktree: run.use_worktree, home: cleanEnv.HOME,
+        mode: run.mode, cwd: run.cwd, model: run.requested_model, prompt, timeoutSec: run.timeout_sec, useWorktree: run.use_worktree, jobId: id, home: cleanEnv.HOME,
       });
       startWarnings.push(...(command.warnings ?? []));
       proc = runProcess({
@@ -91,7 +91,7 @@ export async function runWorker(id, { env = process.env } = {}) {
       Object.assign(patch, { status: 'timed_out', error_code: 'timeout', error: `Stopped after ${run.timeout_sec} seconds.` });
     } else patch.status = patch.error ? 'failed' : 'completed';
 
-    await describeChanges({ run, project, before, worktreesBefore, patch });
+    await describeChanges({ run, project, before, worktreesBefore, patch, touched: parser.touched });
     await store.updateRun(id, clean(patch));
   } catch (err) {
     await flusher?.stop();
@@ -104,16 +104,17 @@ export async function runWorker(id, { env = process.env } = {}) {
 }
 
 /** Fills changed_files, worktree_path and the related warnings. */
-async function describeChanges({ run, project, before, worktreesBefore, patch }) {
+async function describeChanges({ run, project, before, worktreesBefore, patch, touched }) {
   if (run.use_worktree) {
     const added = (await listWorktrees(project.root)).filter((dir) => !worktreesBefore.includes(dir));
-    if (added.length !== 1) {
-      patch.warnings.push(added.length ? 'Several worktrees appeared, the one of this task is unknown.' : 'No new worktree was found: the CLI may have removed it because nothing changed.');
+    const own = ownWorktree(added, { target: run.target, name: ADAPTERS[run.target].worktreeName?.(run.job_id), touched });
+    if (!own) {
+      patch.warnings.push(added.length && run.target !== 'claude' ? 'Several worktrees appeared, the one of this task is unknown.' : 'No new worktree was found: the CLI may have removed it because nothing changed.');
       return;
     }
-    [patch.worktree_path] = added;
-    const base = { head: await mergeBase(project.root, added[0]), files: new Map() };
-    patch.changed_files = await changedFiles(added[0], base, await snapshot(added[0]));
+    patch.worktree_path = own;
+    const base = { head: await mergeBase(project.root, own), files: new Map() };
+    patch.changed_files = await changedFiles(own, base, await snapshot(own));
     return;
   }
   if (!before) {

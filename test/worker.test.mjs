@@ -7,6 +7,7 @@ import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { ownWorktree } from '../src/git.mjs';
 import { tryLock } from '../src/locks.mjs';
 import { Runner } from '../src/runner.mjs';
 
@@ -109,6 +110,27 @@ test('worker: changed files are listed for git and explained without it', async 
   const second = await plain.runner.waitForTask((await plain.runner.startTask({ ...plain.task, mode: 'write' })).job_id, 20);
   assert.equal(second.changed_files, null);
   assert.match(second.warnings[0], /not under git/);
+});
+
+test('worker: two tasks in worktrees at the same time each know their own copy', async (t) => {
+  const s = setup(t, 'worktree', { git: true });
+  const start = (prompt) => s.runner.startTask({ ...s.task, prompt, mode: 'write', use_worktree: true });
+  const jobs = [await start('one'), await start('two')];
+  for (const [i, name] of ['one', 'two'].entries()) {
+    const run = await s.runner.waitForTask(jobs[i].job_id, 20);
+    assert.equal(run.status, 'completed', run.error);
+    assert.equal(run.worktree_path, path.join(s.cwd, '.claude/worktrees', `sator-${run.job_id}`), run.warnings.join());
+    assert.deepEqual(run.changed_files, [`${name}.txt`]);
+  }
+});
+
+test('git: the worktree of a Codex task is found by the files it edited', () => {
+  const claude = '/p/.claude/worktrees/x';
+  const [a, b] = ['/h/.codex/worktrees/a/p', '/h/.codex/worktrees/b/p'];
+  assert.equal(ownWorktree([claude, a], { target: 'codex' }), a);
+  assert.equal(ownWorktree([a, b], { target: 'codex' }), null);
+  assert.equal(ownWorktree([a, b], { target: 'codex', touched: new Set([`${b}/x.txt`]) }), b);
+  assert.equal(ownWorktree([a], { target: 'claude', name: 'mine' }), null);
 });
 
 test('worker: a failing CLI gives a clear error', async (t) => {

@@ -2,7 +2,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { StringDecoder } from 'node:string_decoder';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { isSameProcess, processStartedAt } from './locks.mjs';
+import { isSameProcess, processStartedAt, sameStart } from './locks.mjs';
 
 const MAX_LINE_CHARS = 16 * 1024 * 1024;
 const STDERR_TAIL_CHARS = 8000;
@@ -86,12 +86,13 @@ async function terminateTree(rootPid, graceMs) {
 }
 
 function killNow(rootPid, known = new Map()) {
-  const targets = new Map([...known, ...freezeTree(rootPid)]);
+  const targets = new Map([...freezeTree(rootPid), ...known]); // the time seen first wins
   const table = processTable();
   send(-rootPid, 'SIGKILL');
   for (const [pid, startedAt] of targets) {
     // A PID seen earlier may already belong to someone else.
-    if (table?.get(pid)?.started_at === startedAt) send(pid, 'SIGKILL');
+    const now = table?.get(pid)?.started_at;
+    if (now && sameStart(now, startedAt)) send(pid, 'SIGKILL');
   }
 }
 

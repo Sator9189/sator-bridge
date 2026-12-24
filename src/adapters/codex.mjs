@@ -74,6 +74,7 @@ export function createParser({ cwd, onEvent = () => {} } = {}) {
   // The CLI does not report the model, so actual_model stays null.
   const s = { session_id: null, actual_model: null, steps: 0 };
   const wrappers = new Map();
+  const touched = new Set(); // absolute paths of edited files, they tell which worktree belongs to the task
   let usage = null;
   let answer = null;
   let lastMessage = null;
@@ -100,6 +101,7 @@ export function createParser({ cwd, onEvent = () => {} } = {}) {
       } else if (!NOT_STEPS.has(item.type)) {
         // "exec" is an envelope: skip it when the real calls inside were already counted.
         if (item.type === 'tool_call' && wrappers.has(item.id) && s.steps > wrappers.get(item.id)) return;
+        for (const c of item.changes ?? []) if (typeof c?.path === 'string') touched.add(c.path);
         s.steps++;
         onEvent({ kind: 'step', summary: itemSummary(item, cwd) });
       }
@@ -135,5 +137,5 @@ export function createParser({ cwd, onEvent = () => {} } = {}) {
     return base;
   }
 
-  return { onLine, finish, state: s };
+  return { onLine, finish, state: s, touched };
 }

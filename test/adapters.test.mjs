@@ -41,7 +41,7 @@ test('commands: no bypass flags, the bridge is off, the prompt is hidden where p
   assert.ok(codex.find((a) => a.startsWith('permissions.')).includes('"**/*.pem"="none"'));
   const agy = command('antigravity').args;
   assert.ok(agy.includes('--no-server') && agy.includes('plan') && agy.some((a) => a.includes('mcp(sator-bridge/*)')));
-  assert.ok(command('claude', { mode: 'write', useWorktree: true }).args.includes('--worktree'));
+  assert.ok(command('claude', { mode: 'write', useWorktree: true, jobId: 'j1' }).args.join(' ').includes('--worktree sator-j1 '));
   assert.match(withPreamble('X', { mode: 'read' }), /read-only[\s\S]*Task:\nX$/);
 });
 

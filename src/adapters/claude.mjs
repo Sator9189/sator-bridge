@@ -9,11 +9,14 @@ const SETTINGS = JSON.stringify({
   permissions: { deny: [...SECRET_MASKS.map((m) => `Read(//**/${m})`), ...SECRET_PATHS.flatMap((p) => [`Read(${p})`, `Read(${p}/**)`])] },
 });
 
-export function buildCommand({ mode, model, prompt, useWorktree }) {
+/** A name of our own, so that the worktree of this task is known even when several tasks start one. */
+export const worktreeName = (jobId) => `sator-${jobId}`;
+
+export function buildCommand({ mode, model, prompt, useWorktree, jobId }) {
   const args = ['-p'];
   if (mode === 'write') args.push('--permission-mode', 'acceptEdits', '--permission-prompts', 'none');
   else args.push('--permission-mode', 'dontAsk', '--tools', 'Read,Grep,Glob');
-  if (useWorktree) args.push('--worktree');
+  if (useWorktree) args.push('--worktree', worktreeName(jobId));
   // Without --mcp-config this means "no MCP servers at all", so the bridge is not available to the child.
   args.push('--strict-mcp-config', '--settings', SETTINGS, '--output-format', 'stream-json', '--verbose');
   if (model) args.push('--model', model);

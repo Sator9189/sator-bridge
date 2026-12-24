@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Stands in for a real CLI. FAKE_SCENARIO picks the behaviour, FAKE_LOG receives what the CLI was given.
 import fs from 'node:fs';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const [scenario, argument] = (process.env.FAKE_SCENARIO ?? '').split(':');
@@ -28,6 +28,15 @@ if (scenario === 'replay') {
 } else if (scenario === 'write') {
   save();
   fs.writeFileSync('new file.txt', 'x');
+  replay('claude-write');
+} else if (scenario === 'worktree') {
+  // Like the real one: works in a new copy with the given name, while other copies appear beside it.
+  save();
+  const name = args[args.indexOf('--worktree') + 1];
+  await sleep(300);
+  execFileSync('git', ['worktree', 'add', '-q', `.claude/worktrees/${name}`], { stdio: 'ignore' });
+  fs.writeFileSync(`.claude/worktrees/${name}/${log.stdin.trim().split('\n').at(-1)}.txt`, 'x');
+  await sleep(1500);
   replay('claude-write');
 } else if (scenario === 'crash') {
   save();

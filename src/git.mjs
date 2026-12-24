@@ -57,6 +57,18 @@ export async function listWorktrees(root) {
   return (out ?? '').split('\0').filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9));
 }
 
+const CLAUDE_WORKTREES = '/.claude/worktrees/';
+
+/** The worktree of one task among those that appeared meanwhile, or null when it cannot be told. */
+export function ownWorktree(added, { target, name = null, touched = [] }) {
+  const claude = target === 'claude';
+  const candidates = added.filter((dir) => dir.includes(CLAUDE_WORKTREES) === claude);
+  if (claude) return candidates.find((dir) => path.basename(dir) === name) ?? null;
+  const edited = candidates.filter((dir) => [...touched].some((file) => file.startsWith(`${dir}/`)));
+  if (edited.length === 1) return edited[0];
+  return candidates.length === 1 ? candidates[0] : null;
+}
+
 /** Commit from which a new worktree was created: what it shares with the main copy. */
 export async function mergeBase(root, worktree) {
   const [a, b] = await Promise.all([root, worktree].map((dir) => git(dir, ['rev-parse', '--verify', '-q', 'HEAD'])));
