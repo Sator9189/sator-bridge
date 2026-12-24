@@ -124,12 +124,13 @@ test('worker: two tasks in worktrees at the same time each know their own copy',
   }
 });
 
-test('git: the worktree of a Codex task is found by the files it edited', () => {
+test('git: the worktree of a Codex task is found by the folder of its session', () => {
   const claude = '/p/.claude/worktrees/x';
   const [a, b] = ['/h/.codex/worktrees/a/p', '/h/.codex/worktrees/b/p'];
   assert.equal(ownWorktree([claude, a], { target: 'codex' }), a);
   assert.equal(ownWorktree([a, b], { target: 'codex' }), null);
-  assert.equal(ownWorktree([a, b], { target: 'codex', touched: new Set([`${b}/x.txt`]) }), b);
+  assert.equal(ownWorktree([a, b], { target: 'codex', folder: `${b}/packages/x` }), b);
+  assert.equal(ownWorktree([a], { target: 'codex', folder: b }), null, 'the only copy belongs to another task');
   assert.equal(ownWorktree([a], { target: 'claude', name: 'mine' }), null);
 });
 

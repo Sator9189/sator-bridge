@@ -60,12 +60,11 @@ export async function listWorktrees(root) {
 const CLAUDE_WORKTREES = '/.claude/worktrees/';
 
 /** The worktree of one task among those that appeared meanwhile, or null when it cannot be told. */
-export function ownWorktree(added, { target, name = null, touched = [] }) {
+export function ownWorktree(added, { target, name = null, folder = null }) {
   const claude = target === 'claude';
   const candidates = added.filter((dir) => dir.includes(CLAUDE_WORKTREES) === claude);
   if (claude) return candidates.find((dir) => path.basename(dir) === name) ?? null;
-  const edited = candidates.filter((dir) => [...touched].some((file) => file.startsWith(`${dir}/`)));
-  if (edited.length === 1) return edited[0];
+  if (folder) return candidates.find((dir) => folder === dir || folder.startsWith(`${dir}/`)) ?? null;
   return candidates.length === 1 ? candidates[0] : null;
 }
 

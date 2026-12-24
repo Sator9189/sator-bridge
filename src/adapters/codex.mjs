@@ -58,6 +58,19 @@ export async function preflight({ file, mode, env }) {
   }
 }
 
+/** The folder where a session really worked, from the record that Codex keeps of it, or null. It tells worktrees apart. */
+export function sessionFolder(sessionId, env) {
+  if (!/^[\w-]{8,}$/.test(sessionId ?? '')) return null;
+  const root = path.join(env.CODEX_HOME || path.join(env.HOME || os.homedir(), '.codex'), 'sessions');
+  try {
+    const name = fs.readdirSync(root, { recursive: true }).find((f) => f.endsWith(`${sessionId}.jsonl`));
+    const [first] = fs.readFileSync(path.join(root, name), 'utf8').split('\n', 1);
+    return JSON.parse(first).payload.cwd ?? null;
+  } catch {
+    return null; // no record, or another version of Codex
+  }
+}
+
 const NOT_STEPS = new Set(['agent_message', 'reasoning', 'error', 'todo_list', 'plan']);
 const TOOLS_BROKEN = /(unavailable|fail closed|disabled)/i;
 
@@ -74,7 +87,6 @@ export function createParser({ cwd, onEvent = () => {} } = {}) {
   // The CLI does not report the model, so actual_model stays null.
   const s = { session_id: null, actual_model: null, steps: 0 };
   const wrappers = new Map();
-  const touched = new Set(); // absolute paths of edited files, they tell which worktree belongs to the task
   let usage = null;
   let answer = null;
   let lastMessage = null;
@@ -101,7 +113,6 @@ export function createParser({ cwd, onEvent = () => {} } = {}) {
       } else if (!NOT_STEPS.has(item.type)) {
         // "exec" is an envelope: skip it when the real calls inside were already counted.
         if (item.type === 'tool_call' && wrappers.has(item.id) && s.steps > wrappers.get(item.id)) return;
-        for (const c of item.changes ?? []) if (typeof c?.path === 'string') touched.add(c.path);
         s.steps++;
         onEvent({ kind: 'step', summary: itemSummary(item, cwd) });
       }
@@ -137,5 +148,5 @@ export function createParser({ cwd, onEvent = () => {} } = {}) {
     return base;
   }
 
-  return { onLine, finish, state: s, touched };
+  return { onLine, finish, state: s };
 }

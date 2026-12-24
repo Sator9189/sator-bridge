@@ -91,7 +91,7 @@ export async function runWorker(id, { env = process.env } = {}) {
       Object.assign(patch, { status: 'timed_out', error_code: 'timeout', error: `Stopped after ${run.timeout_sec} seconds.` });
     } else patch.status = patch.error ? 'failed' : 'completed';
 
-    await describeChanges({ run, project, before, worktreesBefore, patch, touched: parser.touched });
+    await describeChanges({ run, project, before, worktreesBefore, patch, env: cleanEnv });
     await store.updateRun(id, clean(patch));
   } catch (err) {
     await flusher?.stop();
@@ -104,10 +104,11 @@ export async function runWorker(id, { env = process.env } = {}) {
 }
 
 /** Fills changed_files, worktree_path and the related warnings. */
-async function describeChanges({ run, project, before, worktreesBefore, patch, touched }) {
+async function describeChanges({ run, project, before, worktreesBefore, patch, env }) {
   if (run.use_worktree) {
     const added = (await listWorktrees(project.root)).filter((dir) => !worktreesBefore.includes(dir));
-    const own = ownWorktree(added, { target: run.target, name: ADAPTERS[run.target].worktreeName?.(run.job_id), touched });
+    const { worktreeName, sessionFolder } = ADAPTERS[run.target];
+    const own = ownWorktree(added, { target: run.target, name: worktreeName?.(run.job_id), folder: sessionFolder?.(patch.session_id, env) });
     if (!own) {
       patch.warnings.push(added.length && run.target !== 'claude' ? 'Several worktrees appeared, the one of this task is unknown.' : 'No new worktree was found: the CLI may have removed it because nothing changed.');
       return;

@@ -61,6 +61,7 @@ export function findSecretFiles(roots, { maxEntries = 200_000, maxFound = 1000 }
     }
   }
   for (const [link, real] of links) {
+    if (found.size >= maxFound) break; // agy checks the real path anyway, the second one is only a safety net
     for (const file of [...found]) if (file.startsWith(`${real}/`)) found.add(link + file.slice(real.length));
   }
   return { found: [...found], complete };

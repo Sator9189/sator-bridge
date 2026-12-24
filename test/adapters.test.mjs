@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ADAPTERS, withPreamble } from '../src/adapters/index.mjs';
+import { sessionFolder } from '../src/adapters/codex.mjs';
 import { findSecretFiles } from '../src/adapters/secret-files.mjs';
 
 const OK = { outcome: 'exited', exitCode: 0, signal: null, stderr: '' };
@@ -137,6 +138,19 @@ test('codex: read, write and MCP fixtures', () => {
   const mcp = parse('codex', 'codex-mcp-call');
   assert.equal(mcp.steps, 2);
   assert.equal(mcp.response, 'PROBE-CODE-77');
+});
+
+test('codex: the folder of a session comes from its record', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'sator codex-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const day = path.join(home, '.codex/sessions/2026/01/02');
+  fs.mkdirSync(day, { recursive: true });
+  fs.writeFileSync(path.join(day, 'rollout-x-0000-aaaa.jsonl'), '{"type":"session_meta","payload":{"cwd":"/w/мой"}}\n{"more":1}\n');
+  fs.writeFileSync(path.join(day, 'rollout-x-0000-bbbb.jsonl'), 'broken');
+  assert.equal(sessionFolder('0000-aaaa', { HOME: home }), '/w/мой');
+  assert.equal(sessionFolder('0000-aaaa', { CODEX_HOME: path.join(home, '.codex') }), '/w/мой');
+  for (const id of ['0000-bbbb', '0000-cccc', '../x', null]) assert.equal(sessionFolder(id, { HOME: home }), null);
+  assert.equal(sessionFolder('0000-aaaa', { HOME: '/none' }), null);
 });
 
 test('codex: failures', () => {
