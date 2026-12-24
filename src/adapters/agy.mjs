@@ -12,11 +12,12 @@ export function buildCommand({ mode, cwd, model, prompt, timeoutSec, home }) {
   // agy understands exact paths and folders but no masks, so the files are looked up before the start.
   const secrets = findSecretFiles([cwd, projectRoot(cwd).root]);
   const deny = ['mcp(sator-bridge/*)', ...[...secretHomePaths(home), ...secrets.found].map((p) => `read_file(${p})`)];
+  // Never add --disable-slash-commands: it switches --mode off, and with it the read-only promise.
+  // A task cannot start with a slash anyway, the preamble comes first.
   const args = [
     '--mode', mode === 'write' ? 'accept-edits' : 'plan',
     '--no-server', // a shared server would break the chain of parent processes
     '--settings', JSON.stringify({ permissions: { deny } }),
-    '--disable-slash-commands', // the text of a task is not a command
     '--output-format', 'stream-json',
     '--print-timeout', `${timeoutSec + 30}s`, // a fallback: the worker stops the task earlier
   ];

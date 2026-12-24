@@ -40,6 +40,7 @@ test('commands: no bypass flags, the bridge is off, the prompt is hidden where p
   assert.equal(codex.some((a) => a === '-s' || a === '--sandbox'), false, 'the flag would switch the secret protection off');
   assert.ok(codex.find((a) => a.startsWith('permissions.')).includes('"**/*.pem"="none"'));
   const agy = command('antigravity').args;
+  assert.equal(agy.includes('--disable-slash-commands'), false, 'the flag would switch the plan mode off');
   assert.ok(agy.includes('--no-server') && agy.includes('plan') && agy.some((a) => a.includes('mcp(sator-bridge/*)')));
   assert.ok(command('claude', { mode: 'write', useWorktree: true, jobId: 'j1' }).args.join(' ').includes('--worktree sator-j1 '));
   assert.match(withPreamble('X', { mode: 'read' }), /read-only[\s\S]*Task:\nX$/);
@@ -81,7 +82,7 @@ test('secret files: found from the root of the project and behind links', (t) =>
   for (const name of ['repo/.env', 'repo/packages/web/.envrc', 'repo/link/deep/x.key', 'outside/deep/x.key', 'repo/settings.txt', 'outside/.env.live']) {
     assert.ok(deny.includes(`read_file(${path.join(dir, name)})`), name);
   }
-  assert.ok(deny.includes('read_file(/h/.sator-bridge)') && args.includes('--disable-slash-commands'));
+  assert.ok(deny.includes('read_file(/h/.sator-bridge)'));
   assert.deepEqual(warnings, []);
 });
 
