@@ -142,9 +142,12 @@ export class Runner {
     }
   }
 
-  async listTasks(filter = {}) {
+  /** With cwd only the tasks of the same project: an agent must not come across the work of others by accident. */
+  async listTasks({ cwd, ...filter } = {}) {
     await this.store.reconcile();
-    return this.store.listRuns(filter);
+    if (cwd === undefined) return this.store.listRuns(filter);
+    const { root } = projectRoot(resolveCwd(cwd, 'read', { env: this.env }));
+    return this.store.listRuns({ ...filter, match: (run) => projectRoot(run.cwd).root === root });
   }
 
   /** Asks the worker to stop and waits until the whole process tree is gone. */

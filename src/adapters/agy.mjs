@@ -1,4 +1,5 @@
 // Antigravity: agy -p with stream-json output.
+import path from 'node:path';
 import { projectRoot } from '../guards.mjs';
 import { diagnose, makeTokens, noResult, parseJson, sumTokens, toolSummary } from './common.mjs';
 import { findSecretFiles, secretHomePaths } from './secret-files.mjs';
@@ -8,10 +9,12 @@ export const supportsWorktree = false;
 // The prompt is a command line argument here, and Linux limits one argument to 128 KiB.
 export const maxPromptBytes = 100_000;
 
-export function buildCommand({ mode, cwd, model, prompt, timeoutSec, home }) {
+export function buildCommand({ mode, cwd, model, prompt, timeoutSec, home, bridgeDir }) {
   // agy understands exact paths and folders but no masks, so the files are looked up before the start.
-  const secrets = findSecretFiles([cwd, projectRoot(cwd).root]);
-  const deny = ['mcp(sator-bridge/*)', ...[...secretHomePaths(home), ...secrets.found].map((p) => `read_file(${p})`)];
+  const { root } = projectRoot(cwd);
+  const secrets = findSecretFiles([cwd, root]);
+  const gitConfig = path.join(root, '.git', 'config'); // the address of a remote may hold a token
+  const deny = ['mcp(sator-bridge/*)', ...[...secretHomePaths(home, bridgeDir), gitConfig, ...secrets.found].map((p) => `read_file(${p})`)];
   // Never add --disable-slash-commands: it switches --mode off, and with it the read-only promise.
   // A task cannot start with a slash anyway, the preamble comes first.
   const args = [

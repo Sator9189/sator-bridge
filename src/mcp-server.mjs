@@ -67,12 +67,13 @@ export const TOOLS = [
   {
     name: 'list_tasks',
     title: 'List delegated tasks',
-    description: 'Show active and recent delegated tasks, newest first.',
+    description: 'Show active and recent delegated tasks of one project, newest first.',
     inputSchema: schema({
+      cwd: { type: 'string', minLength: 1, description: 'Absolute path of the project folder you work in.' },
       limit: { type: 'integer', minimum: 1, maximum: 100, description: 'Default 20.' },
       status: { type: 'string', enum: [...ACTIVE_STATUSES, ...FINAL_STATUSES] },
       target: { type: 'string', enum: [...TARGETS] },
-    }),
+    }, ['cwd']),
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   {
@@ -141,7 +142,7 @@ function describeRun(run, recordFile) {
 }
 
 function describeList(runs) {
-  if (!runs.length) return 'There are no tasks.';
+  if (!runs.length) return 'There are no tasks in this project.';
   return runs.map((r) => [
     r.job_id, r.status, `${r.caller} > ${r.target}`, r.mode, r.project_name, r.prompt_preview.replace(/\s+/g, ' ').slice(0, 80),
   ].join(' | ')).join('\n');

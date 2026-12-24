@@ -63,7 +63,7 @@ export async function runWorker(id, { env = process.env } = {}) {
     let exit = { outcome: 'cancelled', exitCode: null, signal: null, stderr: '' };
     if (!cancelled) {
       const command = adapter.buildCommand({
-        mode: run.mode, cwd: run.cwd, model: run.requested_model, prompt, timeoutSec: run.timeout_sec, useWorktree: run.use_worktree, jobId: id, home: cleanEnv.HOME,
+        mode: run.mode, cwd: run.cwd, model: run.requested_model, prompt, timeoutSec: run.timeout_sec, useWorktree: run.use_worktree, jobId: id, home: cleanEnv.HOME, bridgeDir: config.home,
       });
       startWarnings.push(...(command.warnings ?? []));
       proc = runProcess({

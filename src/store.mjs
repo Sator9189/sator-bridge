@@ -141,9 +141,9 @@ export class Store {
   }
 
   /** Summaries, newest first. */
-  listRuns({ limit = 20, status, target } = {}) {
+  listRuns({ limit = 20, status, target, match = () => true } = {}) {
     return this.#sorted(this.#readIndex())
-      .filter((r) => (!status || r.status === status) && (!target || r.target === target))
+      .filter((r) => (!status || r.status === status) && (!target || r.target === target) && match(r))
       .slice(0, limit);
   }
 

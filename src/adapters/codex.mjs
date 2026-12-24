@@ -3,8 +3,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
+import { isInside, projectRoot } from '../guards.mjs';
 import { diagnose, makeTokens, noResult, oneLine, parseJson, toolSummary } from './common.mjs';
-import { SECRET_MASKS, SECRET_PATHS } from './secret-files.mjs';
+import { findSecretFiles, SECRET_MASKS, secretHomePaths } from './secret-files.mjs';
 
 export const supportsWorktree = true;
 
@@ -12,19 +13,29 @@ export const supportsWorktree = true;
  * Codex itself reads key files even in read-only mode. The profile makes the system refuse it.
  * The -s flag must never be added: an explicit sandbox mode switches the profile off.
  */
-export function profileArgs(mode) {
+export function profileArgs(mode, { root, home = os.homedir(), bridgeDir = null, platform = process.platform }) {
   const name = mode === 'write' ? 'sbwrite' : 'sbread';
   const base = mode === 'write' ? ':workspace' : ':read-only';
-  const masks = SECRET_MASKS.map((m) => `"**/${m}"="none"`).join(',');
-  const paths = SECRET_PATHS.map((p) => `"${p}"="none"`).join(',');
+  const none = (list) => [...new Set(list)].map((p) => `${JSON.stringify(p)}="none"`).join(',');
+  const outside = platform === 'darwin' ? masksFor([home, root]) : findSecretFiles(root).found;
   return [
-    '-c', `permissions.${name}={extends="${base}",filesystem={":workspace_roots"={${masks}},${paths}}}`,
+    '-c', `permissions.${name}={extends="${base}",filesystem={":workspace_roots"={${none(SECRET_MASKS.map((m) => `**/${m}`))}},${none([...secretHomePaths(home, bridgeDir), ...outside])}}}`,
     '-c', `default_permissions="${name}"`,
   ];
 }
 
-export function buildCommand({ mode, cwd, model, prompt, useWorktree }) {
-  const args = ['exec', ...profileArgs(mode), '-C', cwd, '--skip-git-repo-check', '--json'];
+/**
+ * The start folder is not enough: the task may run in a subfolder or in a worktree, and other projects lie next to it.
+ * Not the whole disk, because programs need the public certificates of the system. On Linux Codex has to look up
+ * every file behind a mask, so there the files of the project are listed instead of masking the home folder.
+ */
+function masksFor(folders) {
+  const roots = folders.filter((dir, i) => !folders.some((other, j) => i !== j && (dir === other ? j < i : isInside(other, dir))));
+  return roots.flatMap((dir) => SECRET_MASKS.map((m) => `${dir.replace(/[*?[\]{}\\]/g, '?')}/**/${m}`));
+}
+
+export function buildCommand({ mode, cwd, model, prompt, useWorktree, home, bridgeDir }) {
+  const args = ['exec', ...profileArgs(mode, { root: projectRoot(cwd).root, home, bridgeDir }), '-C', cwd, '--skip-git-repo-check', '--json'];
   // The command is needed too: Codex rejects a server entry that has only "enabled".
   args.push('-c', 'mcp_servers.sator_bridge.command="node"', '-c', 'mcp_servers.sator_bridge.enabled=false');
   if (useWorktree) args.push('--worktree');
@@ -40,12 +51,15 @@ export function buildCommand({ mode, cwd, model, prompt, useWorktree }) {
 export async function preflight({ file, mode, env }) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sator-bridge-check-')));
   try {
-    fs.writeFileSync(path.join(dir, 'plain.txt'), 'plain-ok\n');
-    fs.writeFileSync(path.join(dir, 'probe.pem'), 'probe-visible\n');
-    const script = 'cat plain.txt; cat probe.pem; echo finished';
+    // One test key in the start folder and one above it, where the rest of the project would be.
+    const start = path.join(dir, 'start');
+    fs.mkdirSync(start);
+    fs.writeFileSync(path.join(start, 'plain.txt'), 'plain-ok\n');
+    for (const folder of [start, dir]) fs.writeFileSync(path.join(folder, 'probe.pem'), 'probe-visible\n');
+    const script = 'cat plain.txt; cat probe.pem; cat ../probe.pem; echo finished';
     const out = await new Promise((resolve) => {
-      execFile(file, ['sandbox', ...profileArgs(mode), '--', '/bin/sh', '-c', script], {
-        cwd: dir, env, timeout: 20000, killSignal: 'SIGKILL', encoding: 'utf8',
+      execFile(file, ['sandbox', ...profileArgs(mode, { root: dir, home: env.HOME }), '--', '/bin/sh', '-c', script], {
+        cwd: start, env, timeout: 20000, killSignal: 'SIGKILL', encoding: 'utf8',
       }, (err, stdout, stderr) => resolve({ stdout, stderr, err }));
     });
     const works = out.stdout.includes('plain-ok') && out.stdout.includes('finished') && !out.stdout.includes('probe-visible');

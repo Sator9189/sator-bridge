@@ -1,24 +1,25 @@
 // Claude Code: claude -p with stream-json output.
 import { diagnose, makeTokens, noResult, parseJson, sumTokens, toolSummary } from './common.mjs';
-import { SECRET_MASKS, SECRET_PATHS } from './secret-files.mjs';
+import { SECRET_MASKS, secretHomePaths } from './secret-files.mjs';
 
 export const supportsWorktree = true;
 
 // Added to the rules of the user, for this run only. Covers the search tools too; "//" is the root of the disk.
-const SETTINGS = JSON.stringify({
-  permissions: { deny: [...SECRET_MASKS.map((m) => `Read(//**/${m})`), ...SECRET_PATHS.flatMap((p) => [`Read(${p})`, `Read(${p}/**)`])] },
+// The address of a git remote may hold a token, so its settings are closed too.
+const settings = (paths) => JSON.stringify({
+  permissions: { deny: [...SECRET_MASKS, '.git/config'].map((m) => `Read(//**/${m})`).concat(paths.flatMap((p) => [`Read(/${p})`, `Read(/${p}/**)`])) },
 });
 
 /** A name of our own, so that the worktree of this task is known even when several tasks start one. */
 export const worktreeName = (jobId) => `sator-${jobId}`;
 
-export function buildCommand({ mode, model, prompt, useWorktree, jobId }) {
+export function buildCommand({ mode, model, prompt, useWorktree, jobId, home, bridgeDir }) {
   const args = ['-p'];
   if (mode === 'write') args.push('--permission-mode', 'acceptEdits', '--permission-prompts', 'none');
   else args.push('--permission-mode', 'dontAsk', '--tools', 'Read,Grep,Glob');
   if (useWorktree) args.push('--worktree', worktreeName(jobId));
   // Without --mcp-config this means "no MCP servers at all", so the bridge is not available to the child.
-  args.push('--strict-mcp-config', '--settings', SETTINGS, '--output-format', 'stream-json', '--verbose');
+  args.push('--strict-mcp-config', '--settings', settings(secretHomePaths(home, bridgeDir)), '--output-format', 'stream-json', '--verbose');
   if (model) args.push('--model', model);
   return { args, input: prompt };
 }

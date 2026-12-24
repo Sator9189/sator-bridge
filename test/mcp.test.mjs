@@ -122,9 +122,9 @@ test('mcp: the new protocol', async (t) => {
   assert.equal(list.tools.length, 5);
   assert.ok(list.ttlMs >= 0 && list.cacheScope);
 
-  const call = (await client.modern('tools/call', { name: 'list_tasks' })).result;
+  const call = (await client.modern('tools/call', { name: 'list_tasks', arguments: { cwd: os.tmpdir() } })).result;
   assert.equal(call.resultType, 'complete');
-  assert.equal(call.content[0].text, 'There are no tasks.');
+  assert.equal(call.content[0].text, 'There are no tasks in this project.');
 
   const version = await client.request('tools/list', { _meta: { ...MODERN, 'io.modelcontextprotocol/protocolVersion': '1900-01-01' } });
   assert.equal(version.error.code, -32022);
@@ -199,7 +199,9 @@ test('mcp: a quick task is answered at once', async (t) => {
   assert.equal(run.caller, 'claude');
   assert.equal(run.mode, 'read');
   assert.equal(run.prompt, prompt);
-  assert.match((await client.call('list_tasks', { limit: 5, target: 'codex' })).text, /completed \| claude > codex \| read/);
+  assert.match((await client.call('list_tasks', { cwd: s.cwd, limit: 5, target: 'codex' })).text, /completed \| claude > codex \| read/);
+  assert.equal((await client.call('list_tasks', { cwd: s.home })).text, 'There are no tasks in this project.', 'other projects stay out of sight');
+  assert.match((await client.call('list_tasks', {})).text, /"cwd" is required/);
 });
 
 test('mcp: a slow task outlives the server and is picked up by another one', async (t) => {
@@ -275,7 +277,7 @@ test('mcp: refusals and failures are readable tool errors', async (t) => {
   assert.match((await client.call('check_task', { job_id: '20260101-000000-abcdef' })).text, /There is no task/);
 
   fs.writeFileSync(path.join(s.home, 'config.json'), '{');
-  assert.match((await client.call('list_tasks', {})).text, /not valid JSON/);
+  assert.match((await client.call('list_tasks', { cwd: s.cwd })).text, /not valid JSON/);
   assert.deepEqual((await client.request('ping')).result, {});
 });
 
@@ -284,7 +286,7 @@ test('mcp: a server inside a delegated task refuses every tool', async (t) => {
   const client = connect(t, { ...s.env, SATOR_BRIDGE_DEPTH: '1' });
   await client.legacy();
   assert.equal((await client.request('tools/list')).result.tools.length, 5, 'the list must not depend on the connection');
-  for (const [name, args] of [['delegate_read', { target: 'codex', prompt: 'x', cwd: s.cwd }], ['list_tasks', {}]]) {
+  for (const [name, args] of [['delegate_read', { target: 'codex', prompt: 'x', cwd: s.cwd }], ['list_tasks', { cwd: s.cwd }]]) {
     const { text, isError } = await client.call(name, args);
     assert.equal(isError, true);
     assert.match(text, /cannot delegate further/);

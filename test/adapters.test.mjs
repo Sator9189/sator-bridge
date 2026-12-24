@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ADAPTERS, withPreamble } from '../src/adapters/index.mjs';
-import { sessionFolder } from '../src/adapters/codex.mjs';
+import { profileArgs, sessionFolder } from '../src/adapters/codex.mjs';
 import { findSecretFiles } from '../src/adapters/secret-files.mjs';
 
 const OK = { outcome: 'exited', exitCode: 0, signal: null, stderr: '' };
@@ -57,16 +57,42 @@ test('commands: every CLI gets rules against reading secrets', (t) => {
   const settings = (args) => JSON.parse(args[args.indexOf('--settings') + 1]).permissions.deny;
 
   for (const mode of ['read', 'write']) {
-    const claude = settings(command('claude', { mode }).args);
-    assert.ok(claude.includes('Read(//**/*.pem)') && claude.includes('Read(//**/.env)') && claude.includes('Read(~/.ssh/**)'));
+    const claude = settings(command('claude', { mode, home: '/h' }).args);
+    assert.ok(claude.includes('Read(//**/*.pem)') && claude.includes('Read(//**/.env)') && claude.includes('Read(//h/.ssh/**)'));
 
     const agy = command('antigravity', { mode, cwd: dir, home: '/h' });
     const inside = settings(agy.args).filter((r) => r.includes(dir)).map((r) => r.slice(`read_file(${dir}/`.length, -1)).sort();
-    assert.deepEqual(inside, ['deep/.env.local', 'deep/er/Probe.PEM', 'id_rsa_dir', 'secrets.yml']);
+    assert.deepEqual(inside, ['.git/config', 'deep/.env.local', 'deep/er/Probe.PEM', 'id_rsa_dir', 'secrets.yml']);
     assert.ok(settings(agy.args).includes('read_file(/h/.ssh)'));
     assert.deepEqual(agy.warnings, []);
   }
   assert.equal(findSecretFiles(dir, { maxEntries: 2 }).complete, false);
+});
+
+test('codex: key files are hidden around the start folder too', (t) => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sator codex root-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, 'app/.git'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'app/packages/web'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'app/.env'), '');
+  const root = path.join(dir, 'app');
+  const mac = profileArgs('read', { root, home: '/h', platform: 'darwin' })[1];
+  assert.ok(mac.includes('"/h/**/.env"="none"') && mac.includes(`"${root}/**/.env"="none"`) && mac.includes('"/h/.codex/auth.json"="none"'));
+  const inside = profileArgs('read', { root, home: dir, platform: 'darwin' })[1];
+  assert.ok(inside.includes(`"${dir}/**/.env"`) && !inside.includes(`"${root}/**/.env"`), 'a project inside the home folder needs no rules of its own');
+  assert.ok(profileArgs('read', { root: '/w/[a]', home: '/h', platform: 'darwin' })[1].includes('"/w/?a?/**/.env"'));
+  const linux = profileArgs('write', { root, home: '/h', platform: 'linux' })[1];
+  assert.ok(linux.includes(`"${root}/.env"="none"`) && !linux.includes('"/h/**/'));
+  // The task starts in a subfolder, the rules still come from the root of the repository.
+  const { args } = command('codex', { cwd: path.join(root, 'packages/web'), home: '/h' });
+  assert.ok(args.find((a) => a.startsWith('permissions.')).includes(`"${root}/`));
+});
+
+test('commands: a moved folder of the bridge is closed for every agent', () => {
+  for (const target of Object.keys(ADAPTERS)) {
+    const text = command(target, { home: '/h', bridgeDir: '/moved/bridge' }).args.join(' ');
+    assert.ok(text.includes('/moved/bridge') && text.includes('/h/.sator-bridge') && text.includes('/h/.claude.json'), target);
+  }
 });
 
 test('secret files: found from the root of the project and behind links', (t) => {

@@ -10,6 +10,9 @@ export const SECRET_MASKS = Object.freeze([
 export const SECRET_PATHS = Object.freeze([
   '~/.ssh', '~/.aws', '~/.gnupg', '~/.netrc', '~/.pgpass', '~/.npmrc', '~/.git-credentials', '~/.config/gh',
   '~/.sator-bridge', // its backups of the agent settings may hold keys
+  // Logins of the agents and the settings where keys of MCP servers live. The CLIs themselves still read them.
+  '~/.claude.json', '~/.claude/.credentials.json', '~/.codex/auth.json', '~/.codex/config.toml',
+  '~/.gemini/config/mcp_config.json', '~/.gemini/oauth_creds.json',
 ]);
 
 const SKIPPED_DIRS = new Set(['.git', 'node_modules']);
@@ -17,7 +20,11 @@ const NAME = new RegExp(`^(${SECRET_MASKS.map((m) => m.replace(/\./g, '\\.').rep
 
 export const isSecretName = (name) => NAME.test(name);
 
-export const secretHomePaths = (home = os.homedir()) => SECRET_PATHS.map((p) => path.join(home, p.slice(2)));
+/** Absolute paths. bridgeDir is the folder of the bridge, which SATOR_BRIDGE_HOME may have moved. */
+export function secretHomePaths(home = os.homedir(), bridgeDir = null) {
+  const paths = SECRET_PATHS.map((p) => path.join(home, p.slice(2)));
+  return bridgeDir && !paths.includes(bridgeDir) ? [...paths, bridgeDir] : paths;
+}
 
 /**
  * Absolute paths of the secret files under the given folders, for a CLI that does not understand masks.
