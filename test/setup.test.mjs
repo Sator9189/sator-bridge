@@ -205,6 +205,45 @@ test('config.toml: add and remove return the same text', () => {
   assert.equal(removeFromToml(addToToml(middle, entry)), 'a = 1\n\n[z]\nb = 2\n');
 });
 
+test('config.toml: brackets in names and strings of several lines do not hide where a section ends', () => {
+  const entry = { command: '/n', args: [], env: {}, envVars: ['V'], timeoutSec: 120 };
+  const before = 'note = """\nuse [ here\n[mcp_servers.sator_bridge]\nsay \\""" and go on\n"""\nraw = \'\'\'\n{ "\n\'\'\'\n';
+  const after = '\n[projects."/work/[2026] site"]\ntrust_level = "trusted"\n\n[projects.\'/work/[slug]\'] # x\nb = 1\n';
+  const whole = addToToml(before, entry) + after;
+  assert.equal(removeFromToml(whole), before + after);
+  assert.equal(addToToml(whole, entry), whole);
+  assert.equal(removeFromToml(before), before);
+});
+
+test('uninstall --only: the link goes with Claude Code, the skill with the last agent', async (t) => {
+  const h = makeHome(t);
+  await setup(h.options);
+  const link = () => fs.lstatSync(path.join(h.home, '.claude/skills/sator-bridge'), { throwIfNoEntry: false });
+  const skill = path.join(h.home, '.agents/skills/sator-bridge/SKILL.md');
+  await uninstall({ ...h.options, only: ['codex'] });
+  assert.ok(link());
+  await uninstall({ ...h.options, only: ['claude'], dryRun: true });
+  assert.ok(link());
+  await uninstall({ ...h.options, only: ['claude'] });
+  assert.equal(link(), undefined);
+  assert.ok(fs.existsSync(skill), 'Antigravity still uses it');
+  await uninstall({ ...h.options, only: ['antigravity'] });
+  assert.equal(fs.existsSync(skill), false);
+});
+
+test('doctor: an old copy of the page is noticed, --live leaves no trace in the history', async (t) => {
+  const h = makeHome(t);
+  await setup(h.options);
+  assert.equal((await rowsByName({ env: h.env })).Dashboard.level, 'ok');
+  h.write('.sator-bridge/app.js', '// old');
+  const list = () => fs.readdirSync(path.join(h.home, '.sator-bridge')).sort();
+  const before = list();
+  const rows = await rowsByName({ env: h.env, live: true });
+  assert.equal(rows.Dashboard.level, 'warn');
+  assert.ok(rows['Claude Code live']);
+  assert.deepEqual(list(), before);
+});
+
 test('doctor: tells the state of every agent and changes nothing', async (t) => {
   const h = makeHome(t);
   const rows = await rowsByName({ env: h.env });

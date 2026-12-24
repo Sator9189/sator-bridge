@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { ADAPTERS } from './adapters/index.mjs';
 import { oneLine } from './adapters/common.mjs';
-import { installDashboard } from './app.mjs';
+import { dashboardState, installDashboard } from './app.mjs';
 import { bridgeHome, findBinary, loadConfig, TARGETS } from './config.mjs';
 import { childEnv, GuardError } from './guards.mjs';
 import { createLineReader } from './process.mjs';
@@ -144,14 +144,21 @@ function isCurrent(entry, wanted) {
 // --- config.toml of Codex ---
 // Edited as text: "codex mcp add" over an existing entry drops its timeout, env_vars and tool approvals.
 
-const TABLE = /^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(#.*)?$/;
+// A quoted part of a name may hold brackets: [projects."/work/[2026] site"]
+const TABLE = /^\s*\[\[?\s*((?:"(?:\\.|[^"\\])*"|'[^']*'|[^\]"'])+?)\s*\]\]?\s*(#.*)?$/;
 const OWN_KEYS = /^\s*(command|args|env|env_vars|tool_timeout_sec|enabled)\s*=/;
 const tableName = (line) => TABLE.exec(line)?.[1].replace(/["'\s]/g, '') ?? null;
 const isOwnTable = (name) => name === `mcp_servers.${CODEX_NAME}` || name?.startsWith(`mcp_servers.${CODEX_NAME}.`);
-/** True while a value such as a list goes on in the next line. */
+// Strings of several lines (the groups hold their closing quotes), plain strings, comments.
+const QUIET = /"""(?:\\[\s\S]|[^\\])*?("{3,5}|(?![\s\S]))|'''[\s\S]*?('{3,5}|(?![\s\S]))|"(?:\\.|[^"\\\n])*"|'[^'\n]*'|#[^\n]*/g;
+/** True while a value, such as a list or a string of several lines, goes on in the next line. */
 const isOpen = (text) => {
-  const bare = text.replace(/"(\\.|[^"\\])*"|'[^']*'/g, '').replace(/#.*$/gm, '');
-  return (bare.match(/[[{]/g)?.length ?? 0) > (bare.match(/[\]}]/g)?.length ?? 0);
+  let unfinished = false;
+  const bare = text.replace(QUIET, (part, end1, end2) => {
+    if (end1 === '' || end2 === '') unfinished = true;
+    return '';
+  });
+  return unfinished || (bare.match(/[[{]/g)?.length ?? 0) > (bare.match(/[\]}]/g)?.length ?? 0);
 };
 
 /** Splits the file into the lines of the bridge and all the others. at is the index where they were. */
@@ -388,13 +395,24 @@ function installSkill(ctx, { dryRun, log }) {
   return true;
 }
 
-function removeSkill(ctx, { dryRun, log }) {
+/** The agents that still have the bridge. An agent that cannot be asked counts as connected. */
+async function connectedAgents(ctx, { dryRun }) {
+  const states = await Promise.all(TARGETS.map(async (target) => {
+    if (!ctx.binaries[target].found || (dryRun && ctx.targets.includes(target))) return false;
+    return readEntry(target, ctx).then((entry) => entry !== null, () => true);
+  }));
+  return TARGETS.filter((_, i) => states[i]);
+}
+
+/** The link belongs to Claude Code, the skill itself is shared and goes with the last agent. */
+async function removeSkill(ctx, { dryRun, log }) {
   const plan = planSkill(ctx);
-  if (plan.linked && plan.linkStat.isSymbolicLink()) {
+  const connected = await connectedAgents(ctx, { dryRun });
+  if (!connected.includes('claude') && plan.linked && plan.linkStat.isSymbolicLink()) {
     log(`Skill: ${dryRun ? 'the link would be removed' : 'the link is removed'} (${plan.link})`);
     if (!dryRun) fs.rmSync(plan.link);
   }
-  if (plan.current === null || plan.foreign) return;
+  if (connected.length || plan.current === null || plan.foreign) return;
   log(`Skill: ${dryRun ? 'would be ' : ''}removed (${plan.file})`);
   if (dryRun) return;
   if (plan.current !== readText(SKILL)) backup(plan.file, ctx); // edited by the user or older
@@ -438,7 +456,7 @@ async function apply({ target, title, ctx, log, act, isDone }) {
 }
 
 export async function setup({ env = process.env, only, dryRun = false, log = console.log } = {}) {
-  if (/[\\/]_npx[\\/]/.test(BIN)) throw new GuardError('bad_input', 'This copy was started by npx and will be deleted. Install it first: npm install -g sator-bridge');
+  if (/[\\/]_npx[\\/]/.test(BIN)) throw new GuardError('bad_input', 'This copy was started by npx and will be deleted. Clone the repository first and run setup from there.');
   const ctx = createContext({ env, only });
   let ok = await forEachAgent(ctx, log, async (target, title) => {
     const current = await readEntry(target, ctx);
@@ -475,7 +493,7 @@ export async function uninstall({ env = process.env, only, dryRun = false, log =
     if (dryRun) return;
     await apply({ target, title, ctx, log, act: () => WRITERS[target].remove(ctx), isDone: (entry) => entry === null });
   });
-  if (ctx.targets.length === TARGETS.length) removeSkill(ctx, { dryRun, log }); // the skill is shared by all agents
+  await removeSkill(ctx, { dryRun, log });
   log(dryRun ? 'Nothing was changed (--dry-run).' : `The history and the backups stay in ${ctx.home}`);
   return ok;
 }
@@ -508,14 +526,19 @@ async function connectionState(target, ctx) {
 }
 
 async function liveState(target, ctx) {
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sator-bridge-live-')));
+  // With a data folder of its own the question does not show up in the history of the user.
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sator-bridge-live-')));
+  const [home, dir] = ['home', 'project'].map((name) => path.join(root, name));
   try {
-    const runner = new Runner({ env: ctx.env });
+    fs.mkdirSync(home, { mode: 0o700 });
+    fs.mkdirSync(dir);
+    if (fs.existsSync(ctx.config.file)) fs.copyFileSync(ctx.config.file, path.join(home, 'config.json'));
+    const runner = new Runner({ env: { ...ctx.env, SATOR_BRIDGE_HOME: home } });
     const { job_id } = await runner.startTask({ caller: 'user', target, prompt: 'Answer with the single word OK.', cwd: dir, timeout_sec: 90 });
     const result = await runner.waitForTask(job_id, 120);
     return result.status === 'completed' ? ['ok', `answered in ${(result.duration_ms / 1000).toFixed(1)} s`] : ['fail', result.error ?? result.status];
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 5 });
   }
 }
 
@@ -566,6 +589,8 @@ export async function doctor({ env = process.env, live = false } = {}) {
     : skill.foreign ? ['warn', `${skill.file} belongs to something else`]
       : skill.current === readText(SKILL) ? ['ok', skill.file] : ['warn', 'differs from this version, run: sator-bridge setup'];
   rows.push({ name: 'Skill', level: skillRow[0], text: skillRow[1] });
+  const page = dashboardState(ctx.home);
+  rows.push({ name: 'Dashboard', ...{ missing: { level: 'info', text: 'not installed, run: sator-bridge setup' }, old: { level: 'warn', text: 'the page is from another version, run: sator-bridge setup' }, current: { level: 'ok', text: path.join(ctx.home, 'dashboard.html') } }[page] });
   const [level, text] = homeState(ctx);
   rows.push({ name: 'Data folder', level, text });
   for (const warning of ctx.config.warnings) rows.push({ name: 'config.json', level: 'warn', text: warning });

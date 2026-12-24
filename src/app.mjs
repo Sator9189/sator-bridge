@@ -16,13 +16,20 @@ const { version } = JSON.parse(fs.readFileSync(source('package.json'), 'utf8'));
 const NAME = 'SATOR BRIDGE';
 const LANGUAGES = ['en', 'ru'];
 
+const PAGE_FILES = [['index.html', 'dashboard.html'], ['app.js', 'app.js'], ['styles.css', 'styles.css']];
+const pageFile = (name) => fs.readFileSync(source(`dashboard/${name}`), 'utf8');
+
 /** The page must lie beside state.js: a page opened from disk may load only scripts next to it. */
 export function installDashboard(home) {
   fs.mkdirSync(home, { recursive: true, mode: 0o700 });
-  for (const [from, to] of [['index.html', 'dashboard.html'], ['app.js', 'app.js'], ['styles.css', 'styles.css']]) {
-    atomicWrite(path.join(home, to), fs.readFileSync(source(`dashboard/${from}`), 'utf8'));
-  }
+  for (const [from, to] of PAGE_FILES) atomicWrite(path.join(home, to), pageFile(from));
   return path.join(home, 'dashboard.html');
+}
+
+/** Whether the installed page is the one of this version: 'current', 'old' or 'missing'. */
+export function dashboardState(home) {
+  if (!fs.existsSync(path.join(home, 'dashboard.html'))) return 'missing';
+  return PAGE_FILES.every(([from, to]) => fs.existsSync(path.join(home, to)) && fs.readFileSync(path.join(home, to), 'utf8') === pageFile(from)) ? 'current' : 'old';
 }
 
 export async function openFile(file) {
