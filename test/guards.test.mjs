@@ -91,13 +91,20 @@ test('cwd: must exist, is resolved, dangerous roots are refused for writing', (t
     assert.throws(() => resolveCwd(bad, 'read', { env }), code('bad_cwd'), String(bad));
   }
   const options = { env, bridgeDir: path.join(home, '.sator-bridge') };
+  const service = [
+    'Library/LaunchAgents', '.claude/skills/x', '.claude/hooks', '.gemini/config', '.agents/skills', '.codex/skills', '.aws', '.gnupg', '.config/gh',
+  ].map((dir) => mkdir(home, dir));
+  const places = [
+    '.codex/worktrees/a', '.gemini/antigravity/scratch/a', 'Library/Mobile Documents/com~apple~CloudDocs/a', 'Library/CloudStorage/Disk/a', '.config/nvim',
+  ].map((dir) => mkdir(home, dir));
   const refused = [
+    ...service, path.join(home, '.codex/worktrees'), path.join(home, 'Library/CloudStorage'),
     '/', '/etc', '/usr/bin', '/tmp', home, path.dirname(home), path.join(home, 'Documents'), path.join(home, '.codex'),
     path.join(home, '.ssh', 'x'), path.join(home, '.sator-bridge', 'runs'),
   ];
   for (const bad of refused) assert.throws(() => resolveCwd(bad, 'write', options), code('bad_cwd'), bad);
   assert.equal(resolveCwd(home, 'read', { env }), home);
-  assert.ok(resolveCwd(path.join(home, '.codex', 'worktrees', 'a'), 'write', options));
+  for (const good of places) assert.equal(resolveCwd(good, 'write', options), good);
 });
 
 test('write lock: same, parent and nested folders conflict, neighbours and worktrees do not', async (t) => {

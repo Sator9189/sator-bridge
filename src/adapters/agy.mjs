@@ -1,4 +1,5 @@
 // Antigravity: agy -p with stream-json output.
+import { projectRoot } from '../guards.mjs';
 import { diagnose, makeTokens, noResult, parseJson, sumTokens, toolSummary } from './common.mjs';
 import { findSecretFiles, secretHomePaths } from './secret-files.mjs';
 
@@ -9,12 +10,13 @@ export const maxPromptBytes = 100_000;
 
 export function buildCommand({ mode, cwd, model, prompt, timeoutSec, home }) {
   // agy understands exact paths and folders but no masks, so the files are looked up before the start.
-  const secrets = findSecretFiles(cwd);
+  const secrets = findSecretFiles([cwd, projectRoot(cwd).root]);
   const deny = ['mcp(sator-bridge/*)', ...[...secretHomePaths(home), ...secrets.found].map((p) => `read_file(${p})`)];
   const args = [
     '--mode', mode === 'write' ? 'accept-edits' : 'plan',
     '--no-server', // a shared server would break the chain of parent processes
     '--settings', JSON.stringify({ permissions: { deny } }),
+    '--disable-slash-commands', // the text of a task is not a command
     '--output-format', 'stream-json',
     '--print-timeout', `${timeoutSec + 30}s`, // a fallback: the worker stops the task earlier
   ];

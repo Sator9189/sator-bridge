@@ -78,7 +78,11 @@ export function childEnv({ env = process.env, caller, target, allowApiKey = fals
 
 const SYSTEM_TREES = ['/System', '/usr', '/bin', '/sbin', '/etc', '/private/etc', '/dev', '/proc', '/sys', '/boot'];
 const SYSTEM_DIRS = ['/', '/Users', '/home', '/root', '/opt', '/var', '/private', '/private/var', '/tmp', '/private/tmp', '/Library', '/Applications', '/Volumes', '/mnt', '/media'];
-const HOME_DIRS = ['.', '.claude', '.codex', '.gemini', '.config', 'Library', 'Documents', 'Desktop', 'Downloads'];
+const HOME_DIRS = ['.', '.config', 'Documents', 'Desktop', 'Downloads'];
+// Keys, start-up items and the settings, hooks and skills of the agents: refused at any depth.
+const HOME_TREES = ['.ssh', '.aws', '.gnupg', '.config/gh', '.config/gcloud', '.claude', '.codex', '.gemini', '.agents', 'Library'];
+// Places inside them where projects really live: worktrees, the default folder of Antigravity, cloud drives.
+const PROJECT_PLACES = ['.codex/worktrees', '.gemini/antigravity/scratch', 'Library/Mobile Documents', 'Library/CloudStorage'];
 
 export const isInside = (parent, child) => child === parent || child.startsWith(parent === '/' ? '/' : `${parent}/`);
 
@@ -104,11 +108,13 @@ export function resolveCwd(cwd, mode, { env = process.env, bridgeDir = null } = 
   }
   if (mode !== 'write') return real;
   const home = realOrSame(env.HOME || os.homedir());
+  const inHome = (dir) => realOrSame(path.join(home, dir));
+  const isProjectPlace = PROJECT_PLACES.some((dir) => real !== inHome(dir) && isInside(inHome(dir), real));
   const refused = SYSTEM_DIRS.includes(real)
     || SYSTEM_TREES.some((dir) => isInside(dir, real))
     || isInside(real, home)
     || HOME_DIRS.some((dir) => real === path.join(home, dir))
-    || isInside(path.join(home, '.ssh'), real)
+    || (!isProjectPlace && HOME_TREES.some((dir) => isInside(inHome(dir), real)))
     || (bridgeDir !== null && isInside(realOrSame(bridgeDir), real));
   if (refused) throw new GuardError('bad_cwd', `Write access to ${real} is refused: choose a specific project folder.`);
   return real;

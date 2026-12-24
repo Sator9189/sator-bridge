@@ -67,6 +67,24 @@ test('commands: every CLI gets rules against reading secrets', (t) => {
   assert.equal(findSecretFiles(dir, { maxEntries: 2 }).complete, false);
 });
 
+test('secret files: found from the root of the project and behind links', (t) => {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sator links-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const sub of ['repo/.git', 'repo/packages/web', 'outside/deep']) fs.mkdirSync(path.join(dir, sub), { recursive: true });
+  for (const name of ['repo/.env', 'repo/packages/web/.envrc', 'outside/deep/x.key', 'outside/.env.live']) fs.writeFileSync(path.join(dir, name), '');
+  fs.symlinkSync('../outside', path.join(dir, 'repo/link'));
+  fs.symlinkSync('..', path.join(dir, 'repo/packages/loop'));
+  fs.symlinkSync('../outside/.env.live', path.join(dir, 'repo/settings.txt'));
+  fs.symlinkSync('nowhere', path.join(dir, 'repo/broken'));
+  const { args, warnings } = command('antigravity', { cwd: path.join(dir, 'repo/packages/web'), home: '/h' });
+  const { deny } = JSON.parse(args[args.indexOf('--settings') + 1]).permissions;
+  for (const name of ['repo/.env', 'repo/packages/web/.envrc', 'repo/link/deep/x.key', 'outside/deep/x.key', 'repo/settings.txt', 'outside/.env.live']) {
+    assert.ok(deny.includes(`read_file(${path.join(dir, name)})`), name);
+  }
+  assert.ok(deny.includes('read_file(/h/.sator-bridge)') && args.includes('--disable-slash-commands'));
+  assert.deepEqual(warnings, []);
+});
+
 test('claude: read and write fixtures', () => {
   const read = parse('claude', 'claude-read');
   assert.equal(read.error, null);
