@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Command line entry point.
 import fs from 'node:fs';
+import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { buildApp, installDashboard, openFile } from '../src/app.mjs';
 import { bridgeHome, ConfigError } from '../src/config.mjs';
@@ -45,6 +46,14 @@ function integer(value, name) {
   return Number(value);
 }
 
+function readPrompt(source) {
+  try {
+    return fs.readFileSync(source === '-' ? 0 : source, 'utf8');
+  } catch (err) {
+    throw new GuardError('bad_input', `Cannot read the prompt file ${source}: ${err.code ?? err.message}`);
+  }
+}
+
 function print(run, json) {
   if (json) {
     console.log(JSON.stringify(run, null, 2));
@@ -67,8 +76,12 @@ async function main([command, ...args]) {
   if (command === 'mcp') {
     return serve({ caller: parseArgs({ args, options: { caller: string } }).values.caller ?? null });
   }
-  if (!command || command === 'help' || command === '--help') {
+  if (!command || command === 'help' || command === '--help' || command === '-h') {
     console.log(HELP);
+    return undefined;
+  }
+  if (command === '--version' || command === '-v') {
+    console.log(JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
     return undefined;
   }
   const options = {
@@ -116,8 +129,8 @@ async function main([command, ...args]) {
       caller: targetName(values.caller) ?? 'user',
       target: targetName(values.target),
       mode: values.mode,
-      prompt: source ? fs.readFileSync(source === '-' ? 0 : source, 'utf8') : values.prompt,
-      cwd: values.cwd ? fs.realpathSync(values.cwd) : process.cwd(),
+      prompt: source ? readPrompt(source) : values.prompt,
+      cwd: path.resolve(values.cwd ?? '.'),
       model: values.model ?? null,
       timeout_sec: integer(values.timeout, 'timeout'),
       use_worktree: values.worktree ?? false,

@@ -83,6 +83,7 @@ main { position: relative; flex: 1; min-height: 0; display: grid; grid-template-
 .dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
 .answer { padding: 4px 10px 14px 50px; }
 .answer .text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; line-height: 1.48; -webkit-user-select: text; user-select: text; cursor: text; }
+.answer .text p + p { margin-top: 8px; }
 .answer .actions { display: flex; white-space: nowrap; align-items: center; gap: 8px; margin-top: 10px; }
 .empty { padding: 26px 8px; max-width: 58ch; color: var(--soft); }
 .empty b { display: block; font-size: 16px; font-weight: 650; color: var(--ink); margin-bottom: 6px; }
@@ -98,6 +99,7 @@ main { position: relative; flex: 1; min-height: 0; display: grid; grid-template-
 #figures { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; margin-top: 18px; }
 #figures dt { color: var(--soft); }
 #figures dd { text-align: right; }
+#partial { margin-top: 10px; }
 #costly h3 { margin: 18px 0 4px; font-weight: 650; color: var(--ink); }
 #costly .row { margin: 0 -8px; width: calc(100% + 16px); padding: 6px 8px; gap: 10px; }
 #costly b { font-weight: 400; }

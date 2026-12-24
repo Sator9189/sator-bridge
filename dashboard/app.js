@@ -12,9 +12,9 @@
       st: { queued: 'starting', running: 'running', completed: 'done', failed: 'failed', cancelled: 'cancelled', timed_out: 'timed out', lost: 'lost' },
       why: {},
       none: 'Nothing matches.', emptyTitle: 'No tasks yet', emptyText: 'Open a new chat in Claude Code, Codex or Antigravity and ask it to pass something on. The task shows up here at once.', emptyQuote: 'Ask Codex to check README.md for mistakes',
-      copy: 'Copy', copied: 'Copied', more: 'Details', close: 'Close', prompt: 'Request', course: 'Steps', answer: 'Answer', raw: 'Full record', noSteps: 'No steps yet.', noAnswer: 'No answer yet.', loading: 'Loading', gone: 'The record was removed: only the newest ones are kept.',
+      copy: 'Copy', copied: 'Copied', notCopied: 'Could not copy', draft: 'Written before the failure', more: 'Details', close: 'Close', prompt: 'Request', course: 'Steps', answer: 'Answer', raw: 'Full record', noSteps: 'No steps yet.', noAnswer: 'No answer yet.', loading: 'Loading', gone: 'The record was removed: only the newest ones are kept.',
       f: { project: 'Project', model: 'Model', mode: 'Mode', status: 'Status', took: 'Time', steps: 'Steps', tokens: 'Tokens', files: 'Changed files', tree: 'Separate copy', exit: 'Exit code' },
-      notNamed: 'not reported by the agent', tok: (a, b, c) => `${a} new, ${b} from cache, ${c} written to cache`, sec: 's', min: 'min', other: 'RU',
+      notNamed: 'not reported by the agent', tok: (n) => `${n.fresh} new (request ${n.input}, written to cache ${n.written}, answer ${n.output}, of it thinking ${n.thinking}) and ${n.cached} from cache`, sec: 's', min: 'min', other: 'RU',
       set: { side: 'Tab at the edge of the screen', notify: 'Tell me when a task is finished', login: 'Start with the Mac' }, denied: 'macOS blocks the messages. Allow them: System Settings, Notifications, SATOR BRIDGE.',
     },
     ru: {
@@ -27,11 +27,12 @@
       why: {
         rate_limit: 'Закончился лимит подписки этого агента. Дождись обновления лимита или передай задачу другому.', auth: 'Агент просит войти в аккаунт заново.', timeout: 'Агент не уложился в отведённое время.',
         lost: 'Процесс задачи пропал, не закончив работу. Так бывает после перезагрузки или выключения.', no_cli: 'Программа агента не найдена или не запускается.', denied: 'Агенту не хватило разрешений.', empty: 'Агент закончил без ответа.',
+        account: 'Аккаунт этого агента сейчас не работает. Проверь его на сайте сервиса.', model: 'Агент не знает такой модели.', tools: 'Агент остался без своих инструментов и не смог выполнить задачу.', no_protection: 'Codex не включил защиту файлов с ключами, поэтому задача не запущена.',
       },
       none: 'Ничего не нашлось.', emptyTitle: 'Задач пока нет', emptyText: 'Открой новый чат в Claude Code, Codex или Antigravity и попроси передать что-нибудь другому агенту. Задача сразу появится здесь.', emptyQuote: 'Попроси Codex проверить README.md на ошибки',
-      copy: 'Скопировать', copied: 'Скопировано', more: 'Подробнее', close: 'Закрыть', prompt: 'Запрос', course: 'Ход работы', answer: 'Ответ', raw: 'Полная запись', noSteps: 'Шагов пока нет.', noAnswer: 'Ответа пока нет.', loading: 'Загружаю', gone: 'Запись удалена: хранятся только последние.',
+      copy: 'Скопировать', copied: 'Скопировано', notCopied: 'Не удалось', draft: 'Что агент успел написать', more: 'Подробнее', close: 'Закрыть', prompt: 'Запрос', course: 'Ход работы', answer: 'Ответ', raw: 'Полная запись', noSteps: 'Шагов пока нет.', noAnswer: 'Ответа пока нет.', loading: 'Загружаю', gone: 'Запись удалена: хранятся только последние.',
       f: { project: 'Проект', model: 'Модель', mode: 'Режим', status: 'Статус', took: 'Время', steps: 'Шаги', tokens: 'Токены', files: 'Изменённые файлы', tree: 'Отдельная копия', exit: 'Код выхода' },
-      notNamed: 'агент не сообщает', tok: (a, b, c) => `${a} новых, ${b} из кэша, ${c} записано в кэш`, sec: 'с', min: 'мин', other: 'EN',
+      notNamed: 'агент не сообщает', tok: (n) => `${n.fresh} новых (запрос ${n.input}, запись в кэш ${n.written}, ответ ${n.output}, из них размышления ${n.thinking}) и ${n.cached} из кэша`, sec: 'с', min: 'мин', other: 'EN',
       set: { side: 'Плашка у края экрана', notify: 'Сообщать, когда задача готова', login: 'Запускать при включении Mac' }, denied: 'macOS блокирует сообщения. Разреши их: Системные настройки, Уведомления, SATOR BRIDGE.',
     },
   };
@@ -129,8 +130,8 @@
     loading = true;
     try {
       const ok = await loadScript('./state.js');
-      const next = ok ? window.__SATOR_BRIDGE_STATE__ : null;
-      if (ok ? next.generated_at !== state?.generated_at : state?.generated_at !== null) {
+      const next = (ok && window.__SATOR_BRIDGE_STATE__) || null;
+      if (next ? next.generated_at !== state?.generated_at : state?.generated_at !== null) {
         const before = state;
         state = next ?? { generated_at: null, active: [], recent: [], totals: { all: null, by_target: {}, by_pair: {}, by_day: {} } };
         render();
@@ -334,7 +335,9 @@
   function renderUsage() {
     const { all } = aggregate();
     const pairs = all?.runs ? [[T.done, T.of(all.by_status.completed ?? 0, all.runs)], [T.time, time(all.duration_ms / all.runs)], [T.cache, num(all.tokens.cache_read)]] : [];
-    $('figures').replaceChildren(...pairs.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]), ...(state.totals_partial ? [el('dt', {}, T.partial)] : []));
+    $('figures').replaceChildren(...pairs.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)]));
+    $('partial').textContent = T.partial;
+    $('partial').hidden = !state.totals_partial;
 
     const days = lastDays(7);
     const value = (key, a) => fresh(state.totals.by_day[key]?.by_target[a]?.tokens);
@@ -392,11 +395,16 @@
     return T.why[r.error_code] ?? r.error ?? T.st[r.status];
   }
 
+  /** The reason in plain words and the original message with its details. */
+  const explain = (r) => [...new Set([reason(r), r.error])];
+
   function answer(r) {
     const full = records.get(r.job_id);
-    const text = full === undefined ? T.loading : full === null ? T.gone : full.response ?? (full.error ? reason(full) : full.events.at(-1)?.summary ?? T.noAnswer);
+    const text = full === undefined ? T.loading : full === null ? T.gone : full.response ?? full.events.at(-1)?.summary ?? T.noAnswer;
+    // The reason of a failure comes first, a half-finished answer must not hide it.
+    const parts = full?.error ? [...explain(full).map((line, i) => el('p', { className: i ? 'muted' : 'bad' }, line)), ...(full.response ? [el('p', { className: 'muted' }, `${T.draft}:`), el('p', {}, full.response)] : [])] : [text];
     const copy = full?.response ? el('button', { type: 'button', className: 'pill', data: { copy: r.job_id } }, T.copy) : null;
-    return el('div', { className: 'answer' }, el('div', { className: 'text' }, text), el('div', { className: 'actions' }, copy, el('button', { type: 'button', className: 'pill', data: { inspect: r.job_id } }, T.more), ACTIVE.includes(r.status) ? null : el('span', { className: 'muted' }, time(tookMs(r)))));
+    return el('div', { className: 'answer' }, el('div', { className: 'text' }, ...parts), el('div', { className: 'actions' }, copy, el('button', { type: 'button', className: 'pill', data: { inspect: r.job_id } }, T.more), ACTIVE.includes(r.status) ? null : el('span', { className: 'muted' }, time(tookMs(r)))));
   }
 
   /** Redraws only on a real change: otherwise the selection and the scroll position inside an answer are lost. */
@@ -455,9 +463,23 @@
     });
   }
 
+  /** Resolves to whether the text is in the clipboard. */
   async function copyText(text) {
-    if (native) return post({ do: 'copy', text });
-    return navigator.clipboard?.writeText(text);
+    if (native) {
+      post({ do: 'copy', text });
+      return true;
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch { // a page opened from disk may not have the clipboard
+      const field = el('textarea', { value: text, readOnly: true, style: 'position:fixed;opacity:0' });
+      document.body.append(field);
+      field.select();
+      const done = document.execCommand('copy');
+      field.remove();
+      return done;
+    }
   }
 
   // --- side panel with everything about one task ---
@@ -494,18 +516,18 @@
       [T.f.status, el('span', { className: BAD.includes(r.status) ? 'bad' : '' }, T.st[r.status])],
       [T.f.took, active ? el('span', { data: { since: r.started_at } }) : time(tookMs(r))],
       [T.f.project, r.cwd], [T.f.mode, T[r.mode]], [T.f.model, r.actual_model ?? T.notNamed], [T.f.steps, String(r.steps)],
-      t ? [T.f.tokens, T.tok(num(fresh(t) - t.cache_write), num(t.cache_read), num(t.cache_write))] : null,
+      t ? [T.f.tokens, T.tok({ fresh: num(fresh(t)), input: num(t.input_uncached), written: num(t.cache_write), output: num(t.output), thinking: num(t.thinking), cached: num(t.cache_read) })] : null,
       r.changed_files?.length ? [T.f.files, el('pre', {}, r.changed_files.join('\n'))] : null,
       r.worktree_path ? [T.f.tree, r.worktree_path] : null,
       r.exit_code ? [T.f.exit, String(r.exit_code)] : null,
     ].filter(Boolean);
-    const problems = [...(r.error ? [...new Set([reason(r), r.error])] : []), ...(r.warnings ?? [])];
+    const problems = [...(r.error ? explain(r) : []), ...(r.warnings ?? [])];
     root.replaceChildren(
       el('header', {}, el('h2', { id: 'i-title' }, `${asked(r)}, ${clock(r.started_at)}`), button),
       ...problems.map((text) => el('p', { className: 'problem' }, text)),
       el('dl', {}, ...facts.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])),
       el('h3', {}, T.prompt), el('pre', {}, r.prompt),
-      ...(r.response || active ? [el('h3', {}, T.answer), r.response ? el('pre', {}, r.response) : el('p', { className: 'muted' }, T.noAnswer)] : []),
+      ...(r.response || active ? [el('h3', {}, r.error && r.response ? T.draft : T.answer), r.response ? el('pre', {}, r.response) : el('p', { className: 'muted' }, T.noAnswer)] : []),
       ...(r.response ? [el('p', {}, el('button', { type: 'button', className: 'pill', style: 'margin-top:10px', data: { copy: r.job_id } }, T.copy))] : []),
       el('h3', {}, T.course), r.events.length ? el('ol', {}, ...r.events.map((e) => el('li', {}, el('time', {}, clock(e.ts, true)), el('span', {}, e.summary)))) : el('p', { className: 'muted' }, T.noSteps),
       el('h3', {}, T.raw), el('details', { open: wasOpen }, el('summary', {}, r.job_id), el('pre', { className: 'raw' }, JSON.stringify(r, null, 2))),
@@ -568,10 +590,11 @@
     const { id, copy, inspect: more } = e.target.closest('[data-id], [data-copy], [data-inspect]')?.dataset ?? {};
     if (more) inspect(more);
     else if (copy) {
-      copyText(records.get(copy)?.response ?? '');
       const button = e.target;
-      button.textContent = T.copied;
-      setTimeout(() => { button.textContent = T.copy; }, 1500);
+      copyText(records.get(copy)?.response ?? '').then((done) => {
+        button.textContent = done ? T.copied : T.notCopied;
+        setTimeout(() => { button.textContent = T.copy; }, 1500);
+      });
     } else if (id) {
       expanded = expanded === id ? null : id;
       renderLists();

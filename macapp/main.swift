@@ -227,7 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     var cardPage: WKWebView!
     var edge: Panel?
     var edgeView: EdgeView?
-    var outside: Any?
+    var outside: [Any] = []
     var hover: Timer?
     var ready: Set<ObjectIdentifier> = []
     var waiting: String? // the task to open as soon as the window page has loaded
@@ -460,12 +460,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     func openCard() {
         guard let button = status?.button, let bar = button.window else { return }
+        closeCard() // it may be open already, at the edge too
         let spot = bar.convertToScreen(button.convert(button.bounds, to: nil))
         let area = (bar.screen ?? NSScreen.main!).visibleFrame
         let x = min(max(area.minX + 8, spot.midX - card.frame.width / 2), area.maxX - card.frame.width - 8)
         present(NSPoint(x: x, y: min(spot.minY, area.maxY) - 6 - card.frame.height))
         card.makeKey()
-        outside = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in self?.closeCard() }
+        // The global monitor sees clicks in other apps only, the local one those in our own windows.
+        let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown]
+        outside = [
+            NSEvent.addGlobalMonitorForEvents(matching: clicks) { [weak self] _ in self?.closeCard() },
+            NSEvent.addLocalMonitorForEvents(matching: clicks) { [weak self] event in
+                // The icon itself opens and closes the card.
+                if let self, event.window !== self.card, event.window !== self.status?.button?.window { self.closeCard() }
+                return event
+            },
+        ].compactMap { $0 }
     }
 
     func present(_ origin: NSPoint) {
@@ -480,8 +490,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
 
     func closeCard() {
         hover?.invalidate()
-        if let outside { NSEvent.removeMonitor(outside) }
-        outside = nil
+        outside.forEach(NSEvent.removeMonitor)
+        outside = []
         card.orderOut(nil)
     }
 

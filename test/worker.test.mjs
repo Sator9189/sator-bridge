@@ -216,6 +216,19 @@ test('command line: a nested call is refused before anything is created', (t) =>
   assert.equal(fs.existsSync(home), false);
 });
 
+test('command line: mistakes give one short line, -h and --version work', (t) => {
+  const s = setup(t, 'hang');
+  const call = (...args) => spawnSync(process.execPath, [BIN, ...args], { env: s.env, cwd: s.cwd, encoding: 'utf8' });
+  for (const args of [['--prompt', 'x', '--cwd', 'missing'], ['--prompt-file', 'missing.txt']]) {
+    const out = call('run', '--target', 'claude', ...args);
+    assert.equal(out.status, 1);
+    assert.match(out.stderr, /^Error: .*missing.*\n$/);
+  }
+  assert.match(call('-h').stdout, /^Usage:/);
+  assert.match(call('--version').stdout, /^\d+\.\d+\.\d+\n$/);
+  assert.equal(call('-v').status, 0);
+});
+
 test('runner: bad requests are refused before anything is stored', async (t) => {
   const s = setup(t, 'hang', { config: { maxConcurrentRuns: 1 } });
   const bad = [
