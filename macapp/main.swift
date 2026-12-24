@@ -320,6 +320,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             closeCard()
             openWindow(task: body["id"] as? String)
         case "close": closeCard()
+        case "stop": if let id = body["id"] as? String { stop(id, page) }
+        case "reveal": reveal(folder: body["folder"] as? String ?? "", files: body["files"] as? [String] ?? [])
         case "copy":
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(body["text"] as? String ?? "", forType: .string)
@@ -341,6 +343,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { load(webView, webView === cardPage ? "card" : "window") }
+
+    // MARK: actions
+
+    /// The bridge itself stops the task with everything it has started, as the command "cancel" does.
+    func stop(_ id: String, _ page: WKWebView) {
+        let failed = { [weak self] in DispatchQueue.main.async { self?.call(page, "stopFailed", id) } }
+        guard id.range(of: #"^\d{8}-\d{6}-[0-9a-f]{6}$"#, options: .regularExpression) != nil,
+              let node = info["BridgeNode"] as? String, let script = info["BridgeScript"] as? String else { return failed() }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: node)
+        process.arguments = [script, "cancel", id, "--reason", say("Остановлено в апке", "Stopped in the app")]
+        process.environment = ProcessInfo.processInfo.environment.merging(["SATOR_BRIDGE_HOME": home.path]) { $1 }
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        process.terminationHandler = { if $0.terminationStatus != 0 { failed() } }
+        do { try process.run() } catch { failed() }
+    }
+
+    func reveal(folder: String, files: [String]) {
+        let root = URL(fileURLWithPath: folder, isDirectory: true)
+        let found = files.prefix(50).map { root.appendingPathComponent($0) }.filter { FileManager.default.fileExists(atPath: $0.path) }
+        guard !found.isEmpty || FileManager.default.fileExists(atPath: folder) else { return NSSound.beep() }
+        NSWorkspace.shared.activateFileViewerSelecting(found.isEmpty ? [root] : found)
+    }
 
     // MARK: settings
 

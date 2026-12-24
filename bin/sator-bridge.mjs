@@ -8,7 +8,7 @@ import { bridgeHome, ConfigError } from '../src/config.mjs';
 import { assertNotNested, GuardError } from '../src/guards.mjs';
 import { serve } from '../src/mcp-server.mjs';
 import { isFinished, Runner } from '../src/runner.mjs';
-import { doctor, formatRows, setup, uninstall } from '../src/setup.mjs';
+import { doctor, formatRows, setup, stableNodePath, uninstall } from '../src/setup.mjs';
 import { runWorker } from '../src/worker.mjs';
 
 const HELP = `Usage:
@@ -104,7 +104,7 @@ async function main([command, ...args]) {
     return openFile(file);
   }
   if (command === 'app') {
-    console.log(await buildApp({ home: bridgeHome(), dir: values.dir, lang: values.lang }));
+    console.log(await buildApp({ home: bridgeHome(), dir: values.dir, lang: values.lang, node: stableNodePath() }));
     return undefined;
   }
   if (command === 'doctor') {

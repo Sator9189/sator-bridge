@@ -25,8 +25,18 @@ test('dashboard: works offline and never turns text of a model into HTML', () =>
   assert.match(page('index.html'), /default-src 'none'/);
 });
 
+test('dashboard: every known failure is explained in both languages', () => {
+  const codes = [...page('app.js').matchAll(/why: \{([\s\S]*?)\n      \}/g)].map(([, block]) => [...block.matchAll(/(\w+): '/g)].map((m) => m[1]).sort());
+  assert.equal(codes.length, 2);
+  assert.ok(codes[0].length >= 11);
+  assert.deepEqual(codes[0], codes[1]);
+});
+
 test('app: the settings of the bundle are escaped, another program is not overwritten', async (t) => {
   assert.match(infoPlist({ home: '/a&b<c', lang: 'ru' }), /<string>\/a&amp;b&lt;c<\/string>/);
+  const plist = infoPlist({ home: '/h', lang: 'en', node: '/n/node' });
+  assert.match(plist, /<key>BridgeNode<\/key><string>\/n\/node</);
+  assert.ok(fs.existsSync(/<key>BridgeScript<\/key><string>([^<]+)</.exec(plist)[1]), 'the button Stop needs the bridge');
   await assert.rejects(buildApp({ home: '/x', lang: 'xx' }), /--lang|macOS only/);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sator app-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));

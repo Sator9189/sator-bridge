@@ -39,10 +39,11 @@ export async function openFile(file) {
 
 const xml = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 
-export function infoPlist({ home, lang }) {
+export function infoPlist({ home, lang, node = process.execPath }) {
   const values = {
     CFBundleIdentifier: BUNDLE_ID, CFBundleName: NAME, CFBundleDisplayName: NAME, CFBundleExecutable: 'dashboard', CFBundleIconFile: 'icon',
     CFBundlePackageType: 'APPL', CFBundleShortVersionString: version, CFBundleDevelopmentRegion: lang, LSMinimumSystemVersion: '12.0', BridgeHome: home, BridgeLanguage: lang,
+    BridgeNode: node, BridgeScript: source('bin/sator-bridge.mjs'), // the button Stop runs "cancel"
   };
   const rows = Object.entries(values).map(([k, v]) => `  <key>${k}</key><string>${xml(v)}</string>`).join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -55,7 +56,7 @@ ${rows}
 }
 
 /** Builds the app on this Mac, so it needs no download and no developer signature. Returns its path. */
-export async function buildApp({ home, dir = path.join(os.homedir(), 'Applications'), lang = 'en' }) {
+export async function buildApp({ home, dir = path.join(os.homedir(), 'Applications'), lang = 'en', node = process.execPath }) {
   if (process.platform !== 'darwin') throw new GuardError('bad_input', 'The app is for macOS only. Use: sator-bridge dashboard');
   if (!LANGUAGES.includes(lang)) throw new GuardError('bad_input', `--lang must be one of: ${LANGUAGES.join(', ')}.`);
   const compiler = await exec('/usr/bin/xcrun', ['--find', 'swiftc']).then((r) => r.stdout.trim(), () => null);
@@ -75,7 +76,7 @@ export async function buildApp({ home, dir = path.join(os.homedir(), 'Applicatio
     const binary = path.join(contents, 'MacOS', 'dashboard');
     const icons = path.join(temp, 'icon.iconset');
     for (const d of [path.dirname(binary), path.join(contents, 'Resources'), icons]) fs.mkdirSync(d, { recursive: true });
-    fs.writeFileSync(path.join(contents, 'Info.plist'), infoPlist({ home, lang }));
+    fs.writeFileSync(path.join(contents, 'Info.plist'), infoPlist({ home, lang, node }));
     const arch = process.arch === 'arm64' ? 'arm64' : 'x86_64';
     await exec('/usr/bin/xcrun', ['--sdk', 'macosx', 'swiftc', '-O', '-target', `${arch}-apple-macosx12.0`, source('macapp/main.swift'), '-o', binary]);
     await exec(binary, ['--make-icon', icons]);

@@ -39,23 +39,25 @@ button { border: 0; background: none; padding: 0; text-align: left; }
 .switch button[aria-pressed="true"] { background: var(--ink); color: var(--win); font-weight: 600; }
 
 /* The bridge: three agents stand on an arch, the number lives under it. */
-#scene { position: relative; flex: none; height: 392px; }
+#scene { position: relative; flex: none; height: 338px; }
 body:not(.card)::before { content: ""; position: absolute; inset: 0; opacity: var(--glow); pointer-events: none; background: radial-gradient(420px 380px at var(--gx, 50%) var(--gy, 0), var(--gc, transparent), transparent); }
 #wires, #sparks { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 #wires path { fill: none; stroke: var(--line); stroke-width: 2; stroke-linecap: round; }
 #wires path.busy { stroke-width: 3; }
+#wires path.arrow, .card #wires path.arrow { stroke: none; }
 .node { position: absolute; width: 250px; margin-left: -125px; text-align: center; }
 .orb { width: 68px; height: 68px; margin: -34px auto 9px; border-radius: 50%; display: grid; place-items: center; background: var(--orb); box-shadow: inset 0 0 0 1px var(--line); color: var(--c); }
 .orb svg { width: 36px; height: 36px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .node.busy .orb { color: #fff; background: radial-gradient(circle at 32% 25%, color-mix(in srgb, var(--c) 62%, #fff), var(--c) 70%); box-shadow: 0 0 0 11px color-mix(in srgb, var(--c) 20%, transparent); }
 .node b { display: block; font-size: 16px; font-weight: 650; line-height: 1.25; }
+.node time { margin-left: 7px; font-size: 13px; font-weight: 400; color: var(--soft); }
 .node span { display: block; color: var(--soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .node.other .orb { width: 34px; height: 34px; margin: -17px auto 4px; }
 .node.other .orb svg { width: 19px; height: 19px; }
 .node.other b { font-size: 13px; }
-#sum { position: absolute; left: 0; right: 0; top: 187px; text-align: center; pointer-events: none; }
-#sum b { display: block; font-size: 56px; line-height: 1; font-weight: 700; letter-spacing: -.035em; }
-#sum span { display: block; margin-top: 6px; font-size: 14px; color: var(--soft); }
+#sum { position: absolute; left: 0; right: 0; top: 171px; text-align: center; pointer-events: none; }
+#sum b { display: block; font-size: 50px; line-height: 1; font-weight: 700; letter-spacing: -.035em; }
+#sum span { display: block; margin-top: 3px; font-size: 14px; color: var(--soft); }
 #live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 main { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 380px; }
@@ -76,6 +78,7 @@ main { position: relative; flex: 1; min-height: 0; display: grid; grid-template-
 .row b { font-weight: 550; }
 .row small, .muted { font-size: inherit; color: var(--soft); }
 .row .end { color: var(--soft); flex: none; }
+.tag { flex: none; padding: 1px 8px; border-radius: 99px; font-size: 11.5px; font-weight: 600; color: var(--ink); box-shadow: inset 0 0 0 1px var(--soft); }
 .row .end.bad { color: var(--bad); font-weight: 600; }
 .ava { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; color: var(--c); background: color-mix(in srgb, var(--c) 15%, transparent); }
 .ava svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
@@ -84,7 +87,10 @@ main { position: relative; flex: 1; min-height: 0; display: grid; grid-template-
 .answer { padding: 4px 10px 14px 50px; }
 .answer .text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; line-height: 1.48; -webkit-user-select: text; user-select: text; cursor: text; }
 .answer .text p + p { margin-top: 8px; }
-.answer .actions { display: flex; white-space: nowrap; align-items: center; gap: 8px; margin-top: 10px; }
+.actions { display: flex; white-space: nowrap; align-items: center; gap: 8px; margin-top: 10px; }
+#inspector .actions { margin-top: 14px; }
+.pill.bad { font-weight: 650; }
+.pill:disabled { opacity: .6; }
 .empty { padding: 26px 8px; max-width: 58ch; color: var(--soft); }
 .empty b { display: block; font-size: 16px; font-weight: 650; color: var(--ink); margin-bottom: 6px; }
 .empty q { display: block; margin-top: 10px; color: var(--ink); font-weight: 600; quotes: none; }
@@ -96,6 +102,8 @@ main { position: relative; flex: 1; min-height: 0; display: grid; grid-template-
 .day i { flex: none; min-height: 2px; background: var(--c); border-radius: 2px; }
 .day i:nth-child(2) { border-radius: 6px 6px 2px 2px; }
 .day:hover i { filter: brightness(1.12); }
+#legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 10px; font-size: 12px; color: var(--soft); }
+#legend span { display: flex; align-items: center; gap: 6px; }
 #figures { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; margin-top: 18px; }
 #figures dt { color: var(--soft); }
 #figures dd { text-align: right; }
@@ -123,7 +131,7 @@ main { position: relative; flex: 1; min-height: 0; display: grid; grid-template-
 
 /* The card under the menu bar icon. The glass behind it is drawn by the app. */
 body.card { height: auto; min-height: 0; padding: 14px 10px 10px; background: transparent; -webkit-user-select: none; user-select: none; }
-html:has(body.card) { height: auto; background: transparent; overflow: hidden; }
+html:has(body.card) { height: auto; background: transparent; overflow: hidden auto; overscroll-behavior: none; scrollbar-width: none; }
 .card .bar, .native.card .bar { position: static; height: 24px; padding: 0 2px 0 8px; }
 .card #word svg { height: 11px; }
 .card #scene { height: 164px; margin: 12px 8px 8px; }
@@ -144,6 +152,12 @@ html:has(body.card) { height: auto; background: transparent; overflow: hidden; }
 #now > p { text-align: center; font-weight: 600; }
 .now { display: flex; align-items: center; gap: 11px; padding: 5px 0; }
 .now b { font-weight: 650; }
+.now .side { flex: none; text-align: right; }
+.now .side > * { display: block; }
+.now .tag { width: max-content; margin: 2px 0 0 auto; }
+.now .grow { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stop { flex: none; min-width: 28px; height: 28px; padding: 0 8px; display: grid; place-items: center; }
+.stop svg { width: 12px; height: 12px; fill: currentColor; }
 .card h2 { font-size: 13px; letter-spacing: 0; padding: 0 8px 4px; }
 .card .answer .text { max-height: 150px; }
 .main { width: 100%; height: 34px; margin-top: 10px; border-radius: 99px; background: var(--ink); color: var(--win); font-weight: 600; text-align: center; }

@@ -25,3 +25,4 @@
 - Agents can no longer be sent to write into start-up, settings and skill folders, and Antigravity does not see secret files in the root of a project or behind links.
 - Fixed: Codex could read key files outside the folder where the task started: in the root of the repository, in the original project of a worktree and in other projects. They are now hidden in the whole home folder. The logins and settings of the agents are closed as well, and so is a bridge folder moved with `SATOR_BRIDGE_HOME`.
 - `list_tasks` needs the project folder and shows only its tasks, so an agent does not come across other projects.
+- The Mac app can stop a running task (the second click confirms) and show its files in Finder. Tasks that change files carry a label, an arrow points at the agent at work, the chart names its colours, the arch is lower and a failure is told once, now in plain English too.

@@ -10,8 +10,13 @@
       done: 'Tasks completed', of: (a, b) => `${a} of ${b}`, cache: 'Read from cache, much cheaper', time: 'Average time', partial: 'Totals are incomplete: the history was damaged once.',
       asked: (to, from) => `${to} for ${from}`, askedYou: (to) => `${to} for you`, search: 'Search', anyAgent: 'All agents', anyStatus: 'Any status', anyProject: 'All projects', read: 'reading', write: 'writing',
       st: { queued: 'starting', running: 'running', completed: 'done', failed: 'failed', cancelled: 'cancelled', timed_out: 'timed out', lost: 'lost' },
-      why: {},
+      why: {
+        rate_limit: 'The plan limit of this agent is used up. Wait for the reset or give the task to another one.', auth: 'The agent asks you to sign in again.', timeout: 'The agent did not finish in the time it had.',
+        lost: 'The process of the task disappeared before it finished. This happens after a restart or a shutdown.', no_cli: 'The program of the agent was not found or does not start.', denied: 'The agent was missing a permission.', empty: 'The agent finished without an answer.',
+        account: 'The account of this agent does not work right now. Check it on the website of the service.', model: 'The agent does not know this model.', tools: 'The agent lost its tools and could not do the task.', no_protection: 'Codex did not turn on the protection of key files, so the task was not started.',
+      },
       none: 'Nothing matches.', emptyTitle: 'No tasks yet', emptyText: 'Open a new chat in Claude Code, Codex or Antigravity and ask it to pass something on. The task shows up here at once.', emptyQuote: 'Ask Codex to check README.md for mistakes',
+      stop: 'Stop', sure: 'Really stop?', sureShort: 'Sure?', stopping: 'Stopping', stopFailed: 'Could not stop', finder: 'Show in Finder',
       copy: 'Copy', copied: 'Copied', notCopied: 'Could not copy', draft: 'Written before the failure', more: 'Details', close: 'Close', prompt: 'Request', course: 'Steps', answer: 'Answer', raw: 'Full record', noSteps: 'No steps yet.', noAnswer: 'No answer yet.', loading: 'Loading', gone: 'The record was removed: only the newest ones are kept.',
       f: { project: 'Project', model: 'Model', mode: 'Mode', status: 'Status', took: 'Time', steps: 'Steps', tokens: 'Tokens', files: 'Changed files', tree: 'Separate copy', exit: 'Exit code' },
       notNamed: 'not reported by the agent', tok: (n) => `${n.fresh} new (request ${n.input}, written to cache ${n.written}, answer ${n.output}, of it thinking ${n.thinking}) and ${n.cached} from cache`, sec: 's', min: 'min', other: 'RU',
@@ -30,6 +35,7 @@
         account: 'Аккаунт этого агента сейчас не работает. Проверь его на сайте сервиса.', model: 'Агент не знает такой модели.', tools: 'Агент остался без своих инструментов и не смог выполнить задачу.', no_protection: 'Codex не включил защиту файлов с ключами, поэтому задача не запущена.',
       },
       none: 'Ничего не нашлось.', emptyTitle: 'Задач пока нет', emptyText: 'Открой новый чат в Claude Code, Codex или Antigravity и попроси передать что-нибудь другому агенту. Задача сразу появится здесь.', emptyQuote: 'Попроси Codex проверить README.md на ошибки',
+      stop: 'Остановить', sure: 'Точно остановить?', sureShort: 'Точно?', stopping: 'Останавливаю', stopFailed: 'Не удалось остановить', finder: 'Показать в Finder',
       copy: 'Скопировать', copied: 'Скопировано', notCopied: 'Не удалось', draft: 'Что агент успел написать', more: 'Подробнее', close: 'Закрыть', prompt: 'Запрос', course: 'Ход работы', answer: 'Ответ', raw: 'Полная запись', noSteps: 'Шагов пока нет.', noAnswer: 'Ответа пока нет.', loading: 'Загружаю', gone: 'Запись удалена: хранятся только последние.',
       f: { project: 'Проект', model: 'Модель', mode: 'Режим', status: 'Статус', took: 'Время', steps: 'Шаги', tokens: 'Токены', files: 'Изменённые файлы', tree: 'Отдельная копия', exit: 'Код выхода' },
       notNamed: 'агент не сообщает', tok: (n) => `${n.fresh} новых (запрос ${n.input}, запись в кэш ${n.written}, ответ ${n.output}, из них размышления ${n.thinking}) и ${n.cached} из кэша`, sec: 'с', min: 'мин', other: 'EN',
@@ -68,6 +74,7 @@
   let expanded = null; // the task whose answer is open in the list
   let selected = null; // the task in the side panel
   let settings = null;
+  const stopping = new Map(); // job id -> 'sure', 'stopping' or 'stopFailed', the word on its button
   const records = new Map(); // job id -> full record or null when it is gone
 
   /** Text always goes in as text, never as HTML: it comes from models. */
@@ -133,6 +140,7 @@
       const next = (ok && window.__SATOR_BRIDGE_STATE__) || null;
       if (next ? next.generated_at !== state?.generated_at : state?.generated_at !== null) {
         const before = state;
+        for (const id of stopping.keys()) if (!next?.active.some((r) => r.job_id === id)) stopping.delete(id);
         state = next ?? { generated_at: null, active: [], recent: [], totals: { all: null, by_target: {}, by_pair: {}, by_day: {} } };
         render();
         if (before) celebrate(before, state);
@@ -156,7 +164,7 @@
 
   // --- the bridge ---
 
-  const SIZE = card ? { r: 21, span: 120, top: 24, foot: 118, sag: 36, you: 152, youR: 10 } : { r: 34, span: 380, top: 82, foot: 276, sag: 44, you: 338, youR: 17 };
+  const SIZE = card ? { r: 21, span: 120, top: 24, foot: 118, sag: 36, you: 152, youR: 10 } : { r: 34, span: 380, top: 74, foot: 230, sag: 52, you: 288, youR: 17 };
   const wires = new Map(); // "a>b" -> { path, length, from, to }
   let spots = {};
 
@@ -188,7 +196,7 @@
       const id = `flow-${from}-${target}`;
       defs.append(svg('linearGradient', { id, gradientUnits: 'userSpaceOnUse', x1, y1, x2, y2 }, svg('stop', { style: `stop-color:var(--${from})` }), svg('stop', { offset: 1, style: `stop-color:var(--${target})` })));
       const path = svg('path', { d: line(from, target), class: 'busy', style: `stroke:url(#${id})` });
-      root.append(path);
+      root.append(path, arrow(path, target));
       wires.set(key, { path, length: path.getTotalLength(), from, to: target });
     }
     const lit = active[0]?.target;
@@ -203,8 +211,8 @@
       const [run] = mine;
       const tokens = `${num(fresh(by_target[name]?.tokens))}${card ? '' : ` ${T.tokens}`}`;
       const lines = name === 'other' ? [] : card ? [`${NAMES[name]} ${tokens}`] : run ? [titleOf(run)] : [tokens];
-      const node = el('div', { className: `node${run ? ' busy' : ''}${name === 'other' ? ' other' : ''}`, color: name }, el('div', { className: 'orb' }, glyph(name)), el('b', {}, NAMES[name] ?? T.you), ...lines.map((text) => el('span', { title: text }, text)));
-      // Under Antigravity stands the big number, so only the feet of the arch have room for the live line.
+      const node = el('div', { className: `node${run ? ' busy' : ''}${name === 'other' ? ' other' : ''}`, color: name }, el('div', { className: 'orb' }, glyph(name)), el('b', {}, NAMES[name] ?? T.you, run && !card && name === 'antigravity' ? el('time', { data: { since: run.started_at, more: mine.length > 1 ? ` +${mine.length - 1}` : '' } }) : null), ...lines.map((text) => el('span', { title: text }, text)));
+      // Under Antigravity stands the big number, so its time stands beside the name and only the feet of the arch have room for the live line.
       if (run && !card && name !== 'antigravity') node.append(el('span', { className: 'step', data: { since: run.started_at, more: mine.length > 1 ? ` +${mine.length - 1}` : '', event: run.last_event ?? T.starting } }));
       [node.style.left, node.style.top] = spots[name].map((v) => `${v}px`);
       return node;
@@ -215,6 +223,18 @@
     $('sum').lastElementChild.textContent = `${unit} ${T.sum[card ? 'today' : period]}`.trim();
     $('live').textContent = !state ? T.waiting : active.length ? T.now(active.length) : T.idle;
     tick();
+  }
+
+  /** Points at the agent that does the task, so the direction is clear without the moving seeds. */
+  function arrow(path, target) {
+    const size = card ? 5 : 8;
+    const [x, y] = spots[target];
+    let at = path.getTotalLength();
+    const gap = SIZE.r + (card ? 8 : 14);
+    for (let p = path.getPointAtLength(at); at > 0 && Math.hypot(p.x - x, p.y - y) < gap; p = path.getPointAtLength(at)) at -= 1;
+    const [tip, tail] = [path.getPointAtLength(at), path.getPointAtLength(at - size)];
+    const angle = (Math.atan2(tip.y - tail.y, tip.x - tail.x) * 180) / Math.PI;
+    return svg('path', { class: 'arrow', d: `M0 0L${-size * 1.7} ${-size}V${size}Z`, transform: `translate(${tip.x} ${tip.y}) rotate(${angle})`, style: `fill:var(--${target})` });
   }
 
   /** Everything that changes every second. */
@@ -367,6 +387,7 @@
       return day;
     }));
     $('tip').hidden = true;
+    $('legend').replaceChildren(...AGENTS.map((a) => el('span', {}, el('i', { className: 'dot', color: a }), NAMES[a])));
 
     const since = period === 'all' ? '' : lastDays(period === 'today' ? 1 : 7)[0];
     const costly = state.recent.filter((r) => r.tokens && dayKey(new Date(r.finished_at)) >= since).sort((a, b) => fresh(b.tokens) - fresh(a.tokens)).slice(0, 3);
@@ -385,18 +406,43 @@
     const line = el(
       'button', { type: 'button', className: `row${active ? ' busy' : ''}`, 'aria-expanded': String(open), data: { id: r.job_id } },
       el('span', { className: 'ava', color: r.target }, glyph(r.target)),
-      el('span', { className: 'grow' }, el('b', {}, titleOf(r)), el('small', {}, card ? `${at}${AGENTS.includes(r.caller) || r.caller === 'user' ? `, ${asked(r).slice(NAMES[r.target].length + 1)}` : ''}` : `${asked(r)}, ${at}, ${r.project_name}${r.mode === 'write' ? `, ${T.write}` : ''}`)),
-      end,
+      el('span', { className: 'grow' }, el('b', {}, titleOf(r)), el('small', {}, card ? `${at}${AGENTS.includes(r.caller) || r.caller === 'user' ? `, ${asked(r).slice(NAMES[r.target].length + 1)}` : ''}` : `${asked(r)}, ${at}, ${r.project_name}`)),
+      card ? null : tag(r), end,
     );
     return open ? [line, answer(r)] : [line];
   }
 
-  function reason(r) {
-    return T.why[r.error_code] ?? r.error ?? T.st[r.status];
+  /** Reading is the usual case, so only writing is marked. */
+  const tag = (r) => (r.mode === 'write' ? el('span', { className: 'tag' }, T.write) : null);
+
+  /** The reason in plain words, then the original message when it says more: what to run, when a limit resets. */
+  function explain(r) {
+    const plain = T.why[r.error_code];
+    return plain && ['timeout', 'lost', 'empty'].includes(r.error_code) ? [plain] : [...new Set([plain ?? r.error, r.error])];
   }
 
-  /** The reason in plain words and the original message with its details. */
-  const explain = (r) => [...new Set([reason(r), r.error])];
+  // --- stopping a task, only in the Mac app: a page alone cannot start programs ---
+
+  function stopButton(r) {
+    if (!native || !ACTIVE.includes(r.status)) return null;
+    const word = stopping.get(r.job_id) ?? 'stop';
+    // The card is narrow: a sign instead of the word.
+    const face = !card ? T[word] : { sure: T.sureShort, stopping: '…', stopFailed: '!' }[word] ?? svg('svg', { viewBox: '0 0 12 12', 'aria-hidden': 'true' }, svg('rect', { x: 1.5, y: 1.5, width: 9, height: 9, rx: 2 }));
+    return el('button', { type: 'button', className: `pill${word === 'stop' ? '' : ' bad'}${card ? ' stop' : ''}`, title: T[word], 'aria-label': T[word], disabled: word === 'stopping', data: { stop: r.job_id } }, face);
+  }
+  function setStop(id, word, resetAfter) {
+    if (word) stopping.set(id, word);
+    else stopping.delete(id);
+    renderLists();
+    if (selected === id) renderInspector();
+    if (resetAfter) setTimeout(() => { if (stopping.get(id) === word) setStop(id, null); }, resetAfter);
+  }
+  /** The first click asks, the second one stops: the work done so far cannot be taken back. */
+  function stop(id) {
+    if (stopping.get(id) !== 'sure') return setStop(id, 'sure', 4000);
+    setStop(id, 'stopping');
+    return post({ do: 'stop', id });
+  }
 
   function answer(r) {
     const full = records.get(r.job_id);
@@ -404,12 +450,12 @@
     // The reason of a failure comes first, a half-finished answer must not hide it.
     const parts = full?.error ? [...explain(full).map((line, i) => el('p', { className: i ? 'muted' : 'bad' }, line)), ...(full.response ? [el('p', { className: 'muted' }, `${T.draft}:`), el('p', {}, full.response)] : [])] : [text];
     const copy = full?.response ? el('button', { type: 'button', className: 'pill', data: { copy: r.job_id } }, T.copy) : null;
-    return el('div', { className: 'answer' }, el('div', { className: 'text' }, ...parts), el('div', { className: 'actions' }, copy, el('button', { type: 'button', className: 'pill', data: { inspect: r.job_id } }, T.more), ACTIVE.includes(r.status) ? null : el('span', { className: 'muted' }, time(tookMs(r)))));
+    return el('div', { className: 'answer' }, el('div', { className: 'text' }, ...parts), el('div', { className: 'actions' }, stopButton(r), copy, el('button', { type: 'button', className: 'pill', data: { inspect: r.job_id } }, T.more), ACTIVE.includes(r.status) ? null : el('span', { className: 'muted' }, time(tookMs(r)))));
   }
 
   /** Redraws only on a real change: otherwise the selection and the scroll position inside an answer are lost. */
   function put(root, key, build) {
-    const mark = JSON.stringify([lang, expanded, records.get(expanded)?.updated_at ?? records.has(expanded), key]);
+    const mark = JSON.stringify([lang, expanded, [...stopping], records.get(expanded)?.updated_at ?? records.has(expanded), key]);
     if (root.dataset.mark === mark) return;
     const focused = root.contains(document.activeElement) ? document.activeElement.dataset : null;
     const scroll = root.querySelector('.answer .text')?.scrollTop ?? 0;
@@ -435,7 +481,7 @@
   function renderLists() {
     if (!state) return;
     if (card) {
-      put($('now'), essence(state.active), () => (state.active.length ? state.active.map((r) => el('div', { className: 'now' }, el('span', { className: 'ava', color: r.target }, glyph(r.target)), el('span', { className: 'grow' }, el('b', {}, NAMES[r.target]), el('span', { className: 'muted' }, asked(r).slice(NAMES[r.target].length)), el('p', {}, titleOf(r))), el('span', { className: 'muted', data: { since: r.started_at } }))) : [el('p', {}, T.idle)]));
+      put($('now'), essence(state.active), () => (state.active.length ? state.active.map((r) => el('div', { className: 'now' }, el('span', { className: 'ava', color: r.target }, glyph(r.target)), el('span', { className: 'grow' }, el('b', {}, NAMES[r.target]), el('span', { className: 'muted' }, asked(r).slice(NAMES[r.target].length)), el('p', {}, titleOf(r))), el('span', { className: 'side' }, el('span', { className: 'muted', data: { since: r.started_at } }), tag(r)), stopButton(r))) : [el('p', {}, T.idle)]));
       const shown = state.recent.slice(0, state.active.length > 2 ? 3 : 4);
       $('recent-title').hidden = !shown.length;
       put($('recent'), [essence(shown), lastDays(1)], () => (shown.length ? shown.flatMap(row) : state.active.length ? [] : [el('div', { className: 'empty' }, T.emptyText, el('q', {}, T.emptyQuote))]));
@@ -521,11 +567,13 @@
       r.worktree_path ? [T.f.tree, r.worktree_path] : null,
       r.exit_code ? [T.f.exit, String(r.exit_code)] : null,
     ].filter(Boolean);
-    const problems = [...(r.error ? explain(r) : []), ...(r.warnings ?? [])];
+    const problems = [...(r.error ? [explain(r)] : []), ...(r.warnings ?? []).map((w) => [w])];
+    const finder = native ? el('button', { type: 'button', className: 'pill', onclick: () => post({ do: 'reveal', folder: r.worktree_path ?? r.cwd, files: r.changed_files ?? [] }) }, T.finder) : null;
     root.replaceChildren(
       el('header', {}, el('h2', { id: 'i-title' }, `${asked(r)}, ${clock(r.started_at)}`), button),
-      ...problems.map((text) => el('p', { className: 'problem' }, text)),
+      ...problems.map(([main, detail]) => el('div', { className: 'problem' }, main, detail ? el('p', { className: 'muted' }, detail) : null)),
       el('dl', {}, ...facts.flatMap(([k, v]) => [el('dt', {}, k), el('dd', {}, v)])),
+      el('div', { className: 'actions' }, stopButton(r), finder),
       el('h3', {}, T.prompt), el('pre', {}, r.prompt),
       ...(r.response || active ? [el('h3', {}, r.error && r.response ? T.draft : T.answer), r.response ? el('pre', {}, r.response) : el('p', { className: 'muted' }, T.noAnswer)] : []),
       ...(r.response ? [el('p', {}, el('button', { type: 'button', className: 'pill', style: 'margin-top:10px', data: { copy: r.job_id } }, T.copy))] : []),
@@ -587,8 +635,9 @@
   $('gear').onclick = () => showSettings(true);
   $('expand').onclick = () => post({ do: 'open' });
   document.addEventListener('click', (e) => {
-    const { id, copy, inspect: more } = e.target.closest('[data-id], [data-copy], [data-inspect]')?.dataset ?? {};
-    if (more) inspect(more);
+    const { id, copy, inspect: more, stop: job } = e.target.closest('[data-id], [data-copy], [data-inspect], [data-stop]')?.dataset ?? {};
+    if (job) stop(job);
+    else if (more) inspect(more);
     else if (copy) {
       const button = e.target;
       copyText(records.get(copy)?.response ?? '').then((done) => {
@@ -615,6 +664,7 @@
   window.satorBridge = {
     poll,
     inspect,
+    stopFailed: (id) => setStop(id, 'stopFailed', 4000),
     settings(next) {
       settings = next;
       if (next.lang && next.lang !== lang && TEXT[next.lang]) {
