@@ -1,7 +1,7 @@
 // Antigravity: agy -p with stream-json output.
 import path from 'node:path';
 import { projectRoot } from '../guards.mjs';
-import { diagnose, makeTokens, noResult, parseJson, sumTokens, toolSummary } from './common.mjs';
+import { createRemarks, diagnose, makeTokens, noResult, parseJson, sumTokens, toolAct, toolSummary } from './common.mjs';
 import { findSecretFiles, secretHomePaths } from './secret-files.mjs';
 
 export const supportsWorktree = false;
@@ -39,6 +39,9 @@ export function createParser({ cwd, onEvent = () => {} } = {}) {
   const s = { session_id: null, actual_model: null, steps: 0 };
   const seenSteps = new Set();
   const usageBySteps = new Map();
+  const remarks = createRemarks(onEvent);
+  let text = '';
+  const refused = []; // what exactly was refused: the result names only the kind of action
   let result = null;
 
   function onLine(line) {
@@ -48,11 +51,23 @@ export function createParser({ cwd, onEvent = () => {} } = {}) {
     if (e.event === 'result') result = e.result ?? null;
     else if (e.event === 'step_update' && e.step_update) {
       const u = e.step_update;
+      if (u.state === 'ERROR' && /permission check failed|denied permission/i.test(u.tool_info?.error?.message ?? '')) {
+        const p = u.tool_info.parameters;
+        refused.push(p?.ToolName ? `${p.ServerName}/${p.ToolName}` : toolSummary(u.tool_name, p, cwd));
+      }
+      if (u.step_type === 'agent_response') {
+        text += u.text_delta ?? '';
+        if (u.state === 'DONE') {
+          remarks.hold(text);
+          text = '';
+        }
+      }
       if (u.usage) usageBySteps.set(u.step_index, u.usage);
       if (u.step_type === 'tool' && !seenSteps.has(u.step_index)) {
         seenSteps.add(u.step_index);
         s.steps++;
-        onEvent({ kind: 'step', summary: toolSummary(u.tool_name, u.tool_info?.parameters, cwd) });
+        remarks.release();
+        onEvent({ kind: 'step', summary: toolSummary(u.tool_name, u.tool_info?.parameters, cwd), ...toolAct(u.tool_name, u.tool_info?.parameters) });
       }
     }
   }
@@ -72,7 +87,10 @@ export function createParser({ cwd, onEvent = () => {} } = {}) {
       base.telemetry_partial = false;
     }
     const denied = [...new Set((result.denied_actions ?? []).map((d) => d.display_name ?? d.action))];
-    if (denied.length) base.warnings.push(`Antigravity was denied: ${denied.join(', ')}.`);
+    const what = [...new Set(refused)].join('; ') || denied.join(', ');
+    // Without a window nobody can confirm, so agy answers its own question with "no".
+    const why = 'In the background nobody can confirm an action, so Antigravity refuses everything its settings do not allow in advance.';
+    if (denied.length) base.warnings.push(`Antigravity was denied: ${what}. ${why}`);
 
     if (result.status !== 'SUCCESS') {
       Object.assign(base, diagnose('antigravity', result.error || `Antigravity ended with status ${result.status}.`));
@@ -81,7 +99,7 @@ export function createParser({ cwd, onEvent = () => {} } = {}) {
     } else if (!base.response?.trim()) {
       // agy reports SUCCESS even when a denied action ended the task without an answer.
       Object.assign(base, denied.length
-        ? { error_code: 'denied', error: `Antigravity stopped without an answer after a denied action: ${denied.join(', ')}.` }
+        ? { error_code: 'denied', error: `Antigravity stopped without an answer after a denied action: ${what}. ${why} If the task needs terminal commands, give it to Codex or run them yourself.` }
         : { error_code: 'empty', error: 'Antigravity finished without an answer.' });
     }
     return base;

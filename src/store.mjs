@@ -197,6 +197,10 @@ export class Store {
         usage_raw: null,
         telemetry_partial: false,
         changed_files: null,
+        diff: null,
+        diff_stat: null,
+        undo: null,
+        undone_at: null,
         prompt,
         events: [],
         response: null,
@@ -225,6 +229,15 @@ export class Store {
       if (isFinal(run.status)) return { run, changed: false };
       const values = typeof patch === 'function' ? patch(run) : patch;
       return { run: this.#apply(index, run, values), changed: true };
+    });
+  }
+
+  /** The only later change of a finished run: whether its edits are in place or were taken back. */
+  async noteUndo(id, undoneAt) {
+    return this.#locked((index) => {
+      const run = { ...this.readRun(id), undone_at: undoneAt, updated_at: new Date().toISOString() };
+      this.#save(index, run);
+      return run;
     });
   }
 
@@ -295,7 +308,7 @@ export class Store {
       if (!(err instanceof SyntaxError)) throw err;
       const file = this.#runFile(summary.job_id);
       fs.renameSync(file, `${file}.damaged`);
-      const { counted, prompt_preview, last_event, ...known } = summary;
+      const { counted, prompt_preview, last_event, now, said, changed_count, ...known } = summary;
       return { ...known, usage_raw: null, changed_files: null, warnings: [], prompt: prompt_preview, events: [], response: null };
     }
   }
@@ -320,14 +333,18 @@ export class Store {
   }
 
   #summary(run) {
-    const { prompt, events, response, usage_raw, changed_files, warnings, error, ...rest } = run;
+    const { prompt, events, response, usage_raw, changed_files, diff, diff_stat, warnings, error, ...rest } = run;
     const text = typeof prompt === 'string' ? prompt : '';
+    const step = events?.findLast((e) => e.kind === 'step');
     const chars = [...text.slice(0, this.maxPromptPreviewChars * 2 + 2)];
     const cut = chars.length > this.maxPromptPreviewChars;
     return {
       ...rest,
       prompt_preview: chars.slice(0, this.maxPromptPreviewChars).join('') + (cut ? '…' : ''),
       last_event: events?.at(-1)?.summary ?? null,
+      now: step?.act ? { act: step.act, on: step.on ?? null } : null,
+      said: events?.findLast((e) => e.kind === 'say')?.summary ?? null,
+      changed_count: changed_files?.length ?? null,
       error: error ? String(error).slice(0, 300) : null,
     };
   }

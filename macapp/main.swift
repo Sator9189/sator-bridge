@@ -1,7 +1,8 @@
-// SATOR BRIDGE for the Mac: an icon in the menu bar, a card under it, a window and an optional tab at the edge of the screen.
+// SATOR BRIDGE for the Mac: a panel at the camera notch, an icon in the menu bar with a card, a window and an optional tab at the edge of the screen.
 // It only shows local files and has no network access of its own.
 import AppKit
 import ServiceManagement
+import SwiftUI
 import UserNotifications
 import WebKit
 
@@ -20,8 +21,6 @@ func color(_ hex: Int) -> NSColor {
     NSColor(srgbRed: CGFloat(hex >> 16 & 255) / 255, green: CGFloat(hex >> 8 & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1)
 }
 let colors = ["claude": color(0xF2703F), "antigravity": color(0x8478FF), "codex": color(0x1FA884)]
-
-let ground = NSColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? color(0x15162A) : color(0xF7F7FB) }
 
 // MARK: the sign, an arch with three agents, drawn in code so that the repository needs no image files
 
@@ -95,59 +94,75 @@ if let folder = argument(after: "--make-icon") {
 
 // MARK: data
 
+let isoDate: ISO8601DateFormatter = {
+    let format = ISO8601DateFormatter()
+    format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+    return format
+}()
+let dayKey: DateFormatter = {
+    let format = DateFormatter()
+    format.locale = Locale(identifier: "en_US_POSIX")
+    format.dateFormat = "yyyy-MM-dd"
+    return format
+}()
+
+/// What was read from the cache is much cheaper and is not counted, as in the page.
+func newTokens(_ raw: Any?) -> Double {
+    guard let raw = raw as? [String: Any] else { return 0 }
+    return max(0, (raw["total"] as? Double ?? 0) - (raw["cache_read"] as? Double ?? 0))
+}
+
 struct Task {
-    let id: String, target: String, status: String, title: String, finished: String, milliseconds: Double
+    let id: String, caller: String, target: String, status: String, title: String, event: String, act: String, on: String, finished: String, milliseconds: Double, tokens: Double
+    let started: Date?
     init?(_ raw: [String: Any]) {
         guard let id = raw["job_id"] as? String, let target = raw["target"] as? String, let status = raw["status"] as? String else { return nil }
         self.id = id
+        caller = raw["caller"] as? String ?? ""
         self.target = target
         self.status = status
         title = (raw["prompt_preview"] as? String ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
         finished = raw["finished_at"] as? String ?? ""
         milliseconds = raw["duration_ms"] as? Double ?? 0
+        event = raw["last_event"] as? String ?? ""
+        let now = raw["now"] as? [String: Any]
+        (act, on) = (now?["act"] as? String ?? "", now?["on"] as? String ?? "")
+        tokens = newTokens(raw["tokens"])
+        started = (raw["started_at"] as? String).flatMap(isoDate.date)
     }
     var failed: Bool { ["failed", "timed_out", "lost"].contains(status) }
 }
 
 /// state.js is a script for the page: window.… = JSON.parse("…");
-func readState() -> (active: [Task], recent: [Task])? {
+func readState() -> (active: [Task], recent: [Task], days: [String: Any])? {
     guard let text = try? String(contentsOf: home.appendingPathComponent("state.js"), encoding: .utf8),
           let start = text.range(of: "JSON.parse("), let end = text.range(of: ")", options: .backwards), start.upperBound < end.lowerBound,
           let inner = try? JSONSerialization.jsonObject(with: Data(text[start.upperBound..<end.lowerBound].utf8), options: .fragmentsAllowed) as? String,
           let state = try? JSONSerialization.jsonObject(with: Data(inner.utf8)) as? [String: Any] else { return nil }
     func list(_ key: String) -> [Task] { (state[key] as? [[String: Any]] ?? []).compactMap(Task.init) }
-    return (list("active"), list("recent"))
+    return (list("active"), list("recent"), (state["totals"] as? [String: Any])?["by_day"] as? [String: Any] ?? [:])
 }
 
 // MARK: views
 
-/// Real system glass on macOS 26, the older blur before it.
-func glass(_ content: NSView, radius: CGFloat) -> NSView {
+/// The same dark glass under a web page.
+func plate(_ content: NSView, radius: CGFloat) -> NSView {
+    let view = NSHostingView(rootView: GlassFill(shape: RoundedRectangle(cornerRadius: radius, style: .continuous)).environment(\.colorScheme, .dark))
+    view.frame = content.frame
+    if #available(macOS 13.0, *) { view.sizingOptions = [] }
     content.wantsLayer = true
     content.layer?.cornerRadius = radius
     content.layer?.masksToBounds = true
-    #if compiler(>=6.2)
-    if #available(macOS 26.0, *) {
-        let view = NSGlassEffectView()
-        view.cornerRadius = radius
-        view.tintColor = ground.withAlphaComponent(0.62) // text must stay readable over any wallpaper
-        view.contentView = content
-        return view
-    }
-    #endif
-    let view = NSVisualEffectView()
-    view.material = .popover
-    view.state = .active
-    view.wantsLayer = true
-    view.layer?.cornerRadius = radius
-    view.layer?.masksToBounds = true
     content.autoresizingMask = [.width, .height]
-    content.frame = view.bounds
-    view.addSubview(content)
-    return view
+    let root = NSView(frame: content.frame)
+    root.wantsLayer = true
+    view.autoresizingMask = [.width, .height]
+    root.addSubview(view)
+    root.addSubview(content)
+    return root
 }
 
-final class Panel: NSPanel {
+class Panel: NSPanel {
     init(size: NSSize) {
         super.init(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isOpaque = false
@@ -167,11 +182,9 @@ final class DragStrip: NSView {
     override func mouseUp(with event: NSEvent) { if event.clickCount == 2 { window?.performZoom(nil) } }
 }
 
-/// The tab at the edge: three lights and the number of tasks.
+/// Takes the mouse for the tab at the edge: hover opens the card, dragging moves the tab.
 final class EdgeView: NSView {
-    var busy: Set<String> = []
-    var count = 0
-    var alert = false
+    var onOver: (Bool) -> Void = { _ in }
     var onEnter: () -> Void = {}
     var onDrag: () -> Void = {}
     var onDrop: () -> Void = {}
@@ -184,7 +197,12 @@ final class EdgeView: NSView {
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeAlways], owner: self))
     }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseEntered(with event: NSEvent) { if grip == nil { onEnter() } }
+    override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
+    override func mouseEntered(with event: NSEvent) {
+        onOver(true)
+        if grip == nil { onEnter() }
+    }
+    override func mouseExited(with event: NSEvent) { onOver(false) }
     override func mouseDown(with event: NSEvent) { grip = event.locationInWindow; moved = false }
     override func mouseDragged(with event: NSEvent) {
         guard let grip, let window else { return }
@@ -196,19 +214,6 @@ final class EdgeView: NSView {
     override func mouseUp(with event: NSEvent) {
         grip = nil
         if moved { onDrop() } else { onEnter() }
-    }
-    override func draw(_ dirtyRect: NSRect) {
-        var y = bounds.height - 18
-        for agent in ["claude", "codex", "antigravity"] {
-            let r: CGFloat = busy.contains(agent) ? 5 : 4
-            colors[agent]!.withAlphaComponent(busy.contains(agent) ? 1 : 0.4).setFill()
-            NSBezierPath(ovalIn: NSRect(x: bounds.midX - r, y: y - r, width: r * 2, height: r * 2)).fill()
-            y -= 18
-        }
-        let text = count > 0 ? String(count) : alert ? "!" : ""
-        let style: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: count > 0 ? NSColor.labelColor : NSColor.systemRed]
-        let size = text.size(withAttributes: style)
-        text.draw(at: NSPoint(x: bounds.midX - size.width / 2, y: y - size.height / 2), withAttributes: style)
     }
 }
 
@@ -226,13 +231,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     var card: Panel!
     var cardPage: WKWebView!
     var edge: Panel?
-    var edgeView: EdgeView?
+    let model = BridgeModel()
+    var notch: NotchController?
+    var flash: Timer?
     var outside: [Any] = []
     var hover: Timer?
     var ready: Set<ObjectIdentifier> = []
     var waiting: String? // the task to open as soon as the window page has loaded
 
     var stamp: Date?
+    var shownDay = ""
     var known: Set<String>?
     var active: [Task] = []
     var lastFailure = ""
@@ -241,10 +249,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     func applicationWillFinishLaunching(_ notification: Notification) { UNUserNotificationCenter.current().delegate = self }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        store.register(defaults: ["side": false, "notify": true, "sideLeft": false, "sideHeight": 0.6])
+        store.register(defaults: ["notch": true, "side": false, "notify": true, "sideLeft": false, "sideHeight": 0.6])
         cardPage = makePage("card")
         card = Panel(size: NSSize(width: 360, height: 560))
-        card.contentView = glass(cardPage, radius: 26)
+        card.contentView = plate(cardPage, radius: 28)
+        card.hasShadow = false // the system draws it around the square window, not around the glass
+        card.appearance = NSAppearance(named: .darkAqua)
         load(cardPage, "card")
         if checking { return check() }
 
@@ -265,6 +275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
         timer.tolerance = 0.4
         RunLoop.main.add(timer, forMode: .common)
+        showNotch()
         showEdge()
         if store.bool(forKey: "notify") { askToNotify() }
 
@@ -280,7 +291,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         settings.userContentController.add(self, name: "app")
         let page = WKWebView(frame: NSRect(x: 0, y: 0, width: 360, height: 560), configuration: settings)
         page.navigationDelegate = self
-        if view == "card" { page.setValue(false, forKey: "drawsBackground") }
+        page.setValue(false, forKey: "drawsBackground") // the glass lies under the page
         return page
     }
 
@@ -315,12 +326,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
             frame.origin.y = max(limit.minY + 8, frame.maxY - new)
             frame.size.height = new
             card.setFrame(frame, display: true)
-            card.invalidateShadow()
         case "open":
             closeCard()
             openWindow(task: body["id"] as? String)
         case "close": closeCard()
-        case "stop": if let id = body["id"] as? String { stop(id, page) }
+        case "stop": if let id = body["id"] as? String { stop(id) { [weak self, weak page] in self?.call(page, "stopFailed", id) } }
+        case "undo":
+            guard let id = body["id"] as? String else { return }
+            let redo = body["redo"] as? Bool ?? false
+            bridge(["undo", id] + (redo ? ["--redo"] : []), about: id) { [weak self, weak page] error in
+                self?.refresh()
+                self?.call(page, "undoDone", ["id": id, "error": error ?? NSNull()] as [String: Any])
+            }
         case "reveal": reveal(folder: body["folder"] as? String ?? "", files: body["files"] as? [String] ?? [])
         case "copy":
             NSPasteboard.general.clearContents()
@@ -347,18 +364,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     // MARK: actions
 
     /// The bridge itself stops the task with everything it has started, as the command "cancel" does.
-    func stop(_ id: String, _ page: WKWebView) {
-        let failed = { [weak self] in DispatchQueue.main.async { self?.call(page, "stopFailed", id) } }
+    func stop(_ id: String, onFailure: @escaping () -> Void) {
+        bridge(["cancel", id, "--reason", say("Остановлено в апке", "Stopped in the app")], about: id) { if $0 != nil { onFailure() } }
+    }
+
+    /// Runs one command of the bridge. The answer is nil when it worked, otherwise what the bridge said.
+    func bridge(_ command: [String], about id: String, then: @escaping (String?) -> Void) {
+        let answer = { (text: String?) in DispatchQueue.main.async { then(text) } }
         guard id.range(of: #"^\d{8}-\d{6}-[0-9a-f]{6}$"#, options: .regularExpression) != nil,
-              let node = info["BridgeNode"] as? String, let script = info["BridgeScript"] as? String else { return failed() }
+              let node = info["BridgeNode"] as? String, let script = info["BridgeScript"] as? String else { return answer("") }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: node)
-        process.arguments = [script, "cancel", id, "--reason", say("Остановлено в апке", "Stopped in the app")]
+        process.arguments = [script] + command
         process.environment = ProcessInfo.processInfo.environment.merging(["SATOR_BRIDGE_HOME": home.path]) { $1 }
         process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        process.terminationHandler = { if $0.terminationStatus != 0 { failed() } }
-        do { try process.run() } catch { failed() }
+        let errors = Pipe()
+        process.standardError = errors
+        do { try process.run() } catch { return answer("") }
+        DispatchQueue.global().async {
+            let text = String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            process.waitUntilExit()
+            answer(process.terminationStatus == 0 ? nil : text.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
     }
 
     func reveal(folder: String, files: [String]) {
@@ -373,6 +400,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     func change(_ key: String, to value: Any?) {
         let on = value as? Bool ?? false
         switch key {
+        case "notch":
+            store.set(on, forKey: key)
+            showNotch()
         case "side":
             store.set(on, forKey: key)
             showEdge()
@@ -386,6 +416,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         case "lang":
             store.set(value as? String ?? "en", forKey: key)
             makeMenu()
+            model.russian = language == "ru"
         default: return
         }
         sendSettings()
@@ -394,7 +425,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     func sendSettings() {
         var login = false
         if #available(macOS 13.0, *) { login = SMAppService.mainApp.status == .enabled }
-        let values: [String: Any] = ["side": store.bool(forKey: "side"), "notify": store.bool(forKey: "notify"), "login": login, "denied": denied, "lang": language]
+        let values: [String: Any] = ["notch": store.bool(forKey: "notch"), "side": store.bool(forKey: "side"), "notify": store.bool(forKey: "notify"), "login": login, "denied": denied, "lang": language]
         call(cardPage, "settings", values)
         call(page, "settings", values)
     }
@@ -413,19 +444,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     func refresh() {
         let file = home.appendingPathComponent("state.js").path
         let changed = (try? FileManager.default.attributesOfItem(atPath: file))?[.modificationDate] as? Date
-        if changed == stamp, status?.button?.image != nil { return }
+        let today = dayKey.string(from: Date())
+        if changed == stamp, today == shownDay, status?.button?.image != nil { return }
+        shownDay = today
         stamp = changed
-        let state = readState() ?? ([], [])
+        let state = readState() ?? ([], [], [:])
         active = state.active
         if let known {
-            for task in state.recent where !known.contains(task.id) && task.status != "cancelled" { notify(task) }
+            for task in state.recent.reversed() where !known.contains(task.id) && task.status != "cancelled" {
+                notify(task)
+                show(finished: task)
+            }
         }
         known = Set(state.recent.map(\.id))
+        fill(state)
         lastFailure = state.recent.filter(\.failed).map(\.finished).max() ?? ""
         if store.string(forKey: "seen") == nil || window?.isKeyWindow == true || card.isVisible { store.set(lastFailure, forKey: "seen") }
         drawStatus()
         if window?.isVisible == true { call(page, "poll") }
         if card.isVisible { call(cardPage, "poll") }
+    }
+
+    func fill(_ state: (active: [Task], recent: [Task], days: [String: Any])) {
+        model.russian = language == "ru"
+        let day = (state.days[dayKey.string(from: Date())] as? [String: Any])?["by_target"] as? [String: Any] ?? [:]
+        let today = Dictionary(uniqueKeysWithValues: agents.map { ($0, newTokens((day[$0] as? [String: Any])?["tokens"])) })
+        withAnimation(.spring(response: 0.7, dampingFraction: 0.85)) {
+            (model.active, model.recent, model.today) = (state.active, state.recent, today)
+        }
+        model.stopping.formIntersection(state.active.map(\.id))
+    }
+
+    /// The panel tells for a few seconds that a task is over.
+    func show(finished task: Task) {
+        guard notch != nil else { return }
+        flash?.invalidate()
+        model.finished = task
+        flash = Timer.scheduledTimer(withTimeInterval: 4, repeats: false) { [weak self] _ in self?.model.finished = nil }
     }
 
     func drawStatus() {
@@ -435,10 +490,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         status?.button?.title = active.isEmpty ? "" : " \(active.count)"
         status?.button?.toolTip = active.isEmpty ? say("Все агенты свободны", "All agents are free") : say("В работе: \(active.count)", "Running: \(active.count)")
         NSApp.dockTile.badgeLabel = active.isEmpty ? nil : String(active.count)
-        if let edgeView {
-            (edgeView.busy, edgeView.count, edgeView.alert) = (busy, active.count, alert)
-            edgeView.needsDisplay = true
-        }
     }
 
     func markSeen() {
@@ -510,7 +561,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         card.setFrameOrigin(origin)
         card.alphaValue = 0
         card.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { $0.duration = 0.14; card.animator().alphaValue = 1 }
+        NSAnimationContext.runAnimationGroup { $0.duration = 0.18; card.animator().alphaValue = 1 }
+        if !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, let layer = card.contentView?.layer {
+            let rise = CASpringAnimation(keyPath: "transform.translation.y")
+            (rise.fromValue, rise.toValue, rise.damping, rise.stiffness, rise.duration) = (14, 0, 22, 320, 0.5)
+            layer.add(rise, forKey: "rise")
+        }
         markSeen()
     }
 
@@ -521,23 +577,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         card.orderOut(nil)
     }
 
+    // MARK: the panel at the notch
+
+    func showNotch() {
+        notch?.remove()
+        notch = nil
+        guard store.bool(forKey: "notch") else { return }
+        model.onStop = { [weak self] id in self?.stop(id) { self?.model.stopping.remove(id); NSSound.beep() } }
+        model.onOpen = { [weak self] id in
+            self?.notch?.close()
+            self?.openWindow(task: id)
+        }
+        model.onSettings = { [weak self] in
+            self?.notch?.close()
+            self?.openSettings()
+        }
+        notch = NotchController(model: model)
+    }
+
     // MARK: the tab at the edge
 
     func showEdge() {
         guard store.bool(forKey: "side") else {
             edge?.orderOut(nil)
-            (edge, edgeView) = (nil, nil)
+            edge = nil
             return
         }
         guard edge == nil else { return }
-        let size = NSSize(width: 28, height: 92)
-        let view = EdgeView(frame: NSRect(origin: .zero, size: size))
+        let view = EdgeView(frame: NSRect(origin: .zero, size: EdgeTab.size))
+        let drawing = NSHostingView(rootView: EdgeTab(model: model))
+        drawing.frame = view.bounds
+        view.addSubview(drawing)
+        view.onOver = { [weak self] in self?.model.edgeOver = $0 }
         view.onEnter = { [weak self] in self?.openCardAtEdge() }
         view.onDrag = { [weak self] in self?.closeCard() }
         view.onDrop = { [weak self] in self?.dropEdge() }
-        let panel = Panel(size: size)
-        panel.contentView = glass(view, radius: 14)
-        (edge, edgeView) = (panel, view)
+        let panel = Panel(size: EdgeTab.size)
+        panel.contentView = view
+        panel.hasShadow = false
+        edge = panel
         placeEdge()
         panel.orderFrontRegardless()
         drawStatus()
@@ -546,7 +624,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
     func placeEdge(on screen: NSScreen? = nil) {
         guard let edge, let area = (screen ?? NSScreen.main)?.visibleFrame else { return }
         let y = area.minY + (area.height - edge.frame.height) * min(1, max(0, store.double(forKey: "sideHeight")))
-        edge.setFrameOrigin(NSPoint(x: store.bool(forKey: "sideLeft") ? area.minX + 6 : area.maxX - edge.frame.width - 6, y: y))
+        model.left = store.bool(forKey: "sideLeft")
+        let frame = NSRect(origin: NSPoint(x: model.left ? area.minX : area.maxX - edge.frame.width, y: y), size: edge.frame.size)
+        NSAnimationContext.runAnimationGroup {
+            $0.duration = edge.isVisible ? 0.32 : 0
+            $0.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.25, 1)
+            edge.animator().setFrame(frame, display: true)
+        }
     }
 
     func dropEdge() {
@@ -571,7 +655,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         }
     }
 
-    func applicationDidChangeScreenParameters(_ notification: Notification) { placeEdge() }
+    func applicationDidChangeScreenParameters(_ notification: Notification) {
+        placeEdge()
+        notch?.place()
+    }
 
     // MARK: the window
 
@@ -596,15 +683,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         new.toolbar = NSToolbar() // an empty one gives the tall title bar, so the buttons stand level with the name
         new.toolbarStyle = .unified
         new.titlebarSeparatorStyle = .none
-        new.backgroundColor = ground
+        new.isOpaque = false
+        new.backgroundColor = .clear
         new.minSize = NSSize(width: 640, height: 520)
         new.isReleasedWhenClosed = false
+        new.acceptsMouseMovedEvents = true // the notch watches the pointer
         new.delegate = self
         let root = NSView(frame: NSRect(x: 0, y: 0, width: 1180, height: 820))
         page.frame = root.bounds
         page.autoresizingMask = [.width, .height]
         let strip = DragStrip(frame: NSRect(x: 0, y: 768, width: 780, height: 52))
         strip.autoresizingMask = [.width, .minYMargin]
+        let frost = NSVisualEffectView(frame: root.bounds)
+        (frost.material, frost.blendingMode, frost.state) = (.underWindowBackground, .behindWindow, .active)
+        frost.autoresizingMask = [.width, .height]
+        root.addSubview(frost)
         root.addSubview(page)
         root.addSubview(strip)
         new.contentView = root
@@ -651,22 +744,174 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         NSApp.mainMenu = menu
     }
 
-    /// --snapshot <file.png> [--view card]: saves what the page shows and quits. Touches no settings.
+    /// --snapshot <file> [--view window|task|card|live|hover|open|done|edge|motion]: shows a part of the app on a colourful background,
+    /// takes a picture of it (motion: a film, .mov) and quits. Touches no settings. Glass exists only on the screen, so macOS may ask to allow the recording.
     func check() {
-        let small = argument(after: "--view") == "card"
-        if !small { makeWindow() }
-        let shown: NSWindow = small ? card : window!
-        shown.level = .floating // macOS stops the page of a covered window
-        shown.center()
+        let asked = argument(after: "--view") ?? "window"
+        let view = asked == "task" ? "window" : asked
+        if asked == "task" { waiting = readState()?.recent.first?.id } // the window with everything about the newest task
+        let size = view == "window" ? NSSize(width: 1260, height: 890) : view == "card" ? NSSize(width: 460, height: 680) : view == "edge" ? NSSize(width: 220, height: 330) : NSSize(width: 800, height: 400)
+        let back = Panel(size: size)
+        back.contentView = NSHostingView(rootView: Backdrop())
+        back.center()
+        back.orderFrontRegardless()
+        let area = back.frame
+        let shown: NSWindow
+        if view == "window" || view == "card" {
+            if view == "window" { makeWindow() }
+            shown = view == "window" ? window! : card
+        } else {
+            fill(readState() ?? ([], [], [:]))
+            model.notch = CGSize(width: 190, height: 32)
+            model.phase = view == "hover" ? .hover : view == "open" ? .open : .rest
+            if view == "done" { model.finished = model.recent.first }
+            let panel = NotchPanel(size: view == "edge" ? EdgeTab.size : size)
+            panel.hasShadow = false
+            panel.contentView = view == "edge" ? NSHostingView(rootView: EdgeTab(model: model)) : NSHostingView(rootView: NotchView(model: model))
+            window = panel
+            shown = panel
+        }
+        shown.level = .statusBar
+        let place = {
+            shown.setFrameOrigin(view == "edge" ? NSPoint(x: area.maxX - shown.frame.width, y: area.midY - shown.frame.height / 2) : NSPoint(x: area.midX - shown.frame.width / 2, y: area.midY - shown.frame.height / 2))
+        }
+        place()
         shown.orderFrontRegardless()
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
-            (small ? self.cardPage : self.page!).takeSnapshot(with: nil) { image, _ in
-                if let tiff = image?.tiffRepresentation, let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) {
-                    try? png.write(to: URL(fileURLWithPath: argument(after: "--snapshot")!))
+        if view == "motion" {
+            let steps: [(Double, () -> Void)] = [
+                (2.4, { self.model.phase = .hover }), (4.6, { self.model.phase = .open }), (7.6, { self.model.phase = .rest }),
+                (8.6, { self.model.finished = self.model.recent.first }), (11, { self.model.finished = nil }),
+            ]
+            for (at, act) in steps { DispatchQueue.main.asyncAfter(deadline: .now() + at, execute: act) }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + (view == "motion" ? 1 : view == "window" || view == "card" ? 4 : 1.5)) {
+            place() // the card has found its height by now
+            let out = argument(after: "--snapshot")!
+            try? FileManager.default.removeItem(atPath: out)
+            let top = NSScreen.screens[0].frame.maxY - area.maxY
+            let camera = Process()
+            camera.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            camera.arguments = ["-x"] + (view == "motion" ? ["-v", "-V", "11"] : []) + ["-R", "\(Int(area.minX)),\(Int(top)),\(Int(area.width)),\(Int(area.height))", out]
+            camera.terminationHandler = { proc in
+                DispatchQueue.main.async {
+                    if (proc.terminationStatus != 0 || !FileManager.default.fileExists(atPath: out)) && view != "motion" {
+                        self.renderOffscreen(view: view, back: back, shown: shown, web: view == "window" ? self.page : view == "card" ? self.cardPage : nil, to: out)
+                    } else {
+                        NSApp.terminate(nil)
+                    }
                 }
-                NSApp.terminate(nil)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { do { try camera.run() } catch { NSApp.terminate(nil) } }
+        }
+    }
+
+    /// Fallback when macOS Screen Recording permission is not granted to the calling shell.
+    func renderOffscreen(view: String, back: NSWindow, shown: NSWindow, web: WKWebView?, to out: String) {
+        let finish: (NSImage?) -> Void = { webImage in
+            defer { NSApp.terminate(nil) }
+            guard let bgView = back.contentView else { return }
+            let size = bgView.bounds.size
+            let scale: CGFloat = 2
+            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * scale), pixelsHigh: Int(size.height * scale),
+                                             bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
+            rep.size = size
+            bgView.layoutSubtreeIfNeeded()
+            if let bgRep = bgView.bitmapImageRepForCachingDisplay(in: bgView.bounds) {
+                bgView.cacheDisplay(in: bgView.bounds, to: bgRep)
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+                NSImage(size: size).withRep(bgRep).draw(in: NSRect(origin: .zero, size: size))
+                let box = NSRect(x: shown.frame.minX - back.frame.minX, y: shown.frame.minY - back.frame.minY, width: shown.frame.width, height: shown.frame.height)
+                if let webImage {
+                    let radius: CGFloat = view == "card" ? 20 : 14
+                    let clip = NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius)
+                    NSGraphicsContext.saveGraphicsState()
+                    let shadow = NSShadow()
+                    shadow.shadowColor = NSColor.black.withAlphaComponent(0.45)
+                    shadow.shadowBlurRadius = 28
+                    shadow.shadowOffset = NSSize(width: 0, height: -10)
+                    shadow.set()
+                    NSColor(calibratedRed: 0.06, green: 0.065, blue: 0.11, alpha: 0.86).setFill()
+                    clip.fill()
+                    NSGraphicsContext.restoreGraphicsState()
+                    NSGraphicsContext.saveGraphicsState()
+                    clip.addClip()
+                    webImage.draw(in: box)
+                    if view == "window" {
+                        for (i, hex) in [0xFF5F57, 0xFEBC2E, 0x28C840].enumerated() {
+                            color(hex).setFill()
+                            NSBezierPath(ovalIn: NSRect(x: box.minX + 18 + CGFloat(i) * 20, y: box.maxY - 31, width: 12, height: 12)).fill()
+                        }
+                    }
+                    NSGraphicsContext.restoreGraphicsState()
+                    NSColor.white.withAlphaComponent(0.16).setStroke()
+                    clip.lineWidth = 1
+                    clip.stroke()
+                } else if #available(macOS 13.0, *) {
+                    let content = view == "edge"
+                        ? AnyView(EdgeTab(model: self.model).frame(width: EdgeTab.size.width, height: EdgeTab.size.height))
+                        : AnyView(NotchView(model: self.model).frame(width: size.width, height: size.height, alignment: .top))
+                    let renderer = ImageRenderer(content: content)
+                    renderer.scale = scale
+                    if let nsImg = renderer.nsImage {
+                        NSGraphicsContext.saveGraphicsState()
+                        if view != "edge" {
+                            let nSize = self.model.size
+                            let big = self.model.phase != .rest || self.model.finished != nil
+                            let flare: CGFloat = big ? 12 : 6
+                            let r: CGFloat = self.model.phase == .open ? 32 : big ? 28 : 11
+                            let left = (size.width - nSize.width) / 2, right = left + nSize.width
+                            let topY = size.height, botY = size.height - nSize.height
+                            let clip = NSBezierPath()
+                            clip.move(to: NSPoint(x: left - flare, y: topY))
+                            clip.curve(to: NSPoint(x: left, y: topY - flare), controlPoint1: NSPoint(x: left, y: topY), controlPoint2: NSPoint(x: left, y: topY))
+                            clip.line(to: NSPoint(x: left, y: botY + r))
+                            clip.appendArc(withCenter: NSPoint(x: left + r, y: botY + r), radius: r, startAngle: 180, endAngle: 270)
+                            clip.line(to: NSPoint(x: right - r, y: botY))
+                            clip.appendArc(withCenter: NSPoint(x: right - r, y: botY + r), radius: r, startAngle: 270, endAngle: 360)
+                            clip.line(to: NSPoint(x: right, y: topY - flare))
+                            clip.curve(to: NSPoint(x: right + flare, y: topY), controlPoint1: NSPoint(x: right, y: topY), controlPoint2: NSPoint(x: right, y: topY))
+                            clip.close()
+                            clip.addClip()
+                        }
+                        nsImg.draw(in: view == "edge" ? box : NSRect(origin: .zero, size: size))
+                        NSGraphicsContext.restoreGraphicsState()
+                    }
+                } else if let fgView = shown.contentView, let fgRep = fgView.bitmapImageRepForCachingDisplay(in: fgView.bounds) {
+                    fgView.layoutSubtreeIfNeeded()
+                    fgView.cacheDisplay(in: fgView.bounds, to: fgRep)
+                    NSImage(size: fgView.bounds.size).withRep(fgRep).draw(in: box)
+                }
+                NSGraphicsContext.restoreGraphicsState()
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
             }
         }
+        if let web {
+            web.takeSnapshot(with: nil) { image, _ in finish(image) }
+        } else {
+            finish(nil)
+        }
+    }
+}
+
+extension NSImage {
+    func withRep(_ rep: NSImageRep) -> NSImage { addRepresentation(rep); return self }
+}
+
+/// Something with edges and colours to look at through the glass.
+struct Backdrop: View {
+    var body: some View {
+        GeometryReader { box in
+            let s = box.size
+            ZStack {
+                LinearGradient(colors: [Color(nsColor: color(0x8FA0FF)), Color(nsColor: color(0x3A2C86)), Color(nsColor: color(0xE58BA8)), Color(nsColor: color(0xFFC58A))], startPoint: .topLeading, endPoint: .bottomTrailing)
+                Circle().fill(Color(nsColor: color(0x4BD8C5))).frame(width: s.height * 0.7).position(x: s.width * 0.24, y: s.height * 0.42)
+                Circle().fill(Color(nsColor: color(0xFF7A59))).frame(width: s.height * 0.5).position(x: s.width * 0.74, y: s.height * 0.3)
+                Capsule().fill(Color.white.opacity(0.75)).frame(width: s.width * 1.2, height: 14).rotationEffect(.degrees(-24))
+            }
+        }
+        .clipped()
     }
 }
 

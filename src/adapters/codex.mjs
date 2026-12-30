@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import { isInside, projectRoot } from '../guards.mjs';
-import { diagnose, makeTokens, noResult, oneLine, parseJson, toolSummary } from './common.mjs';
+import { commandAct, createRemarks, diagnose, makeTokens, noResult, oneLine, parseJson, toolAct, toolSummary } from './common.mjs';
 import { findSecretFiles, SECRET_MASKS, secretHomePaths } from './secret-files.mjs';
 
 export const supportsWorktree = true;
@@ -97,10 +97,17 @@ function itemSummary(item, cwd) {
   }
 }
 
+function itemAct(item) {
+  if (item.type === 'command_execution') return commandAct(item.command);
+  if (item.type === 'file_change') return { act: 'edit', on: (item.changes ?? []).map((c) => path.basename(c.path ?? '')).filter(Boolean).join(', ') || null };
+  return item.type === 'web_search' ? { act: 'web', on: null } : toolAct(item.tool ?? item.type, item);
+}
+
 export function createParser({ cwd, onEvent = () => {} } = {}) {
   // The CLI does not report the model, so actual_model stays null.
   const s = { session_id: null, actual_model: null, steps: 0 };
   const wrappers = new Map();
+  const remarks = createRemarks(onEvent);
   let usage = null;
   let answer = null;
   let lastMessage = null;
@@ -121,6 +128,8 @@ export function createParser({ cwd, onEvent = () => {} } = {}) {
       if (item.type === 'agent_message') {
         lastMessage = item.text ?? '';
         if (item.phase === 'final_answer') answer = lastMessage;
+        else if (item.phase) remarks.say(lastMessage);
+        else remarks.hold(lastMessage);
       } else if (item.type === 'error') {
         if (TOOLS_BROKEN.test(item.message)) toolsBroken = item.message;
         else warnings.push(oneLine(item.message));
@@ -128,7 +137,8 @@ export function createParser({ cwd, onEvent = () => {} } = {}) {
         // "exec" is an envelope: skip it when the real calls inside were already counted.
         if (item.type === 'tool_call' && wrappers.has(item.id) && s.steps > wrappers.get(item.id)) return;
         s.steps++;
-        onEvent({ kind: 'step', summary: itemSummary(item, cwd) });
+        remarks.release();
+        onEvent({ kind: 'step', summary: itemSummary(item, cwd), ...itemAct(item) });
       }
     }
   }

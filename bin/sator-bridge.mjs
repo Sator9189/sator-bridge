@@ -22,6 +22,8 @@ const HELP = `Usage:
   sator-bridge check <job_id> [--wait <sec>] [--json]
   sator-bridge list [--limit <n>] [--status <status>] [--target <name>] [--json]
   sator-bridge cancel <job_id> [--reason <text>]
+  sator-bridge diff <job_id>              show what the task changed
+  sator-bridge undo <job_id> [--redo]     take its changes back, or put them in again
   sator-bridge mcp [--caller <name>]      MCP server over stdio, started by the agents
 
 <agents> is a list such as claude,codex
@@ -89,6 +91,8 @@ async function main([command, ...args]) {
     check: { wait: string, json: boolean },
     list: { limit: string, status: string, target: string, json: boolean },
     cancel: { reason: string, json: boolean },
+    diff: {},
+    undo: { redo: boolean },
     dashboard: {},
     app: { dir: string, lang: string },
     doctor: { live: boolean, json: boolean },
@@ -148,6 +152,11 @@ async function main([command, ...args]) {
     const runs = await runner.listTasks({ limit: integer(values.limit, 'limit'), status: values.status, target: targetName(values.target) });
     if (values.json) console.log(JSON.stringify(runs, null, 2));
     else for (const r of runs) console.log([r.job_id, r.status, `${r.caller} > ${r.target}`, r.mode, r.project_name, r.prompt_preview.replace(/\s+/g, ' ').slice(0, 60)].join(' | '));
+  } else if (command === 'diff') {
+    console.log(runner.getTask(positionals[0]).diff ?? 'No changes are recorded for this task.');
+  } else if (command === 'undo') {
+    const files = await runner.undoTask(positionals[0], { redo: values.redo });
+    console.log(`${values.redo ? 'Put in again' : 'Taken back'}: ${files.join(', ')}`);
   } else if (command === 'cancel') {
     const { run, cancelled } = await runner.cancelTask(positionals[0], values.reason);
     console.log(cancelled ? `${run.job_id} is cancelled.` : `${run.job_id} was not cancelled, its status is ${run.status}.`);

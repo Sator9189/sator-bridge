@@ -10,6 +10,7 @@ import { assertNotNested, assertNoWriter, assertTarget, GuardError, projectRoot,
 import { isSameProcess, pidExists, processStartedAt } from './locks.mjs';
 import { killOrphan } from './process.mjs';
 import { FINAL_STATUSES, isJobId, Store } from './store.mjs';
+import { undoTask } from './undo.mjs';
 
 const BIN = fileURLToPath(new URL('../bin/sator-bridge.mjs', import.meta.url));
 const MAX_PROMPT_BYTES = 1_000_000;
@@ -66,7 +67,7 @@ export class Runner {
       if (!adapter.supportsWorktree) throw new GuardError('bad_input', `${target} cannot create a worktree itself.`);
       if (!project.git) throw new GuardError('bad_input', `A worktree needs a git repository, and ${realCwd} is not in one.`);
     }
-    const fullPrompt = withPreamble(prompt, { mode, useWorktree: use_worktree });
+    const fullPrompt = withPreamble(prompt, { mode, target, useWorktree: use_worktree });
     const limit = adapter.maxPromptBytes ?? MAX_PROMPT_BYTES;
     if (Buffer.byteLength(fullPrompt) > limit) {
       throw new GuardError('bad_input', `The prompt is too long for ${target} (limit ${Math.floor(limit / 1000)} KB). Put the text into a file of the project and refer to it.`);
@@ -148,6 +149,13 @@ export class Runner {
     if (cwd === undefined) return this.store.listRuns(filter);
     const { root } = projectRoot(resolveCwd(cwd, 'read', { env: this.env }));
     return this.store.listRuns({ ...filter, match: (run) => projectRoot(run.cwd).root === root });
+  }
+
+  /** Takes the edits of a finished task back, or with redo puts them in again. Returns the files. */
+  async undoTask(id, { redo = false } = {}) {
+    assertNotNested({ env: this.env });
+    await this.store.reconcile();
+    return undoTask(this.store, this.getTask(id), { redo });
   }
 
   /** Asks the worker to stop and waits until the whole process tree is gone. */

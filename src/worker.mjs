@@ -7,8 +7,10 @@ import { acquireWriteLock, childEnv, projectRoot, redactSecrets } from './guards
 import { selfIdentity } from './locks.mjs';
 import { runProcess } from './process.mjs';
 import { openStore, promptFile } from './runner.mjs';
+import { compareFiles, rememberFiles } from './undo.mjs';
 
 const FLUSH_MS = 1000;
+const LOOK_MS = 4000; // how often the list of changed files is renewed during the task
 const MAX_EVENTS = 200;
 const MAX_RESPONSE_CHARS = 2_000_000;
 
@@ -37,6 +39,7 @@ export async function runWorker(id, { env = process.env } = {}) {
 
   let writeLock = null;
   let flusher = null;
+  let looking = null;
   try {
     if (prompt === undefined) throw new Error('The prompt of the task is missing.');
     const adapter = ADAPTERS[run.target];
@@ -53,10 +56,13 @@ export async function runWorker(id, { env = process.env } = {}) {
     const before = watchFiles ? await snapshot(project.root) : null;
     const worktreesBefore = run.use_worktree ? await listWorktrees(project.root) : [];
 
+    const copy = before && run.mode === 'write' && !run.use_worktree ? await rememberFiles(store.home, id, project.root) : null;
+
+    const memory = copy?.error ? null : copy;
     flusher = createFlusher(store, id);
     const parser = adapter.createParser({
       cwd: run.cwd,
-      onEvent: (event) => flusher.add({ ts: new Date().toISOString(), kind: event.kind, summary: redactSecrets(event.summary) }, parser.state),
+      onEvent: (event) => flusher.add({ ts: new Date().toISOString(), kind: event.kind, summary: redactSecrets(event.summary), ...(event.act ? { act: event.act, on: redactSecrets(event.on) } : {}) }, parser.state),
     });
 
     const startWarnings = binary.warning ? [binary.warning] : [];
@@ -74,7 +80,9 @@ export async function runWorker(id, { env = process.env } = {}) {
           if (!active) throw new Error('The task was closed before its CLI started.');
         },
       });
+      if (memory) looking = watchChanges(project.root, before, (changed_files) => flusher.note({ changed_files }));
       exit = await proc.done;
+      await looking?.stop();
       if (exit.outcome === 'start_failed') throw exit.startError;
     }
     await flusher.stop();
@@ -91,9 +99,10 @@ export async function runWorker(id, { env = process.env } = {}) {
       Object.assign(patch, { status: 'timed_out', error_code: 'timeout', error: `Stopped after ${run.timeout_sec} seconds.` });
     } else patch.status = patch.error ? 'failed' : 'completed';
 
-    await describeChanges({ run, project, before, worktreesBefore, patch, env: cleanEnv });
+    await describeChanges({ store, run, project, before, memory, copyError: copy?.error, worktreesBefore, patch, env: cleanEnv });
     await store.updateRun(id, clean(patch));
   } catch (err) {
+    await looking?.stop();
     await flusher?.stop();
     await store.updateRun(id, {
       status: cancelled ? 'cancelled' : 'failed', error_code: cancelled ? null : (err.code ?? 'internal'), error: redactSecrets(err.message),
@@ -104,7 +113,7 @@ export async function runWorker(id, { env = process.env } = {}) {
 }
 
 /** Fills changed_files, worktree_path and the related warnings. */
-async function describeChanges({ run, project, before, worktreesBefore, patch, env }) {
+async function describeChanges({ store, run, project, before, memory, copyError, worktreesBefore, patch, env }) {
   if (run.use_worktree) {
     const added = (await listWorktrees(project.root)).filter((dir) => !worktreesBefore.includes(dir));
     const { worktreeName, sessionFolder } = ADAPTERS[run.target];
@@ -122,8 +131,13 @@ async function describeChanges({ run, project, before, worktreesBefore, patch, e
     if (run.mode === 'write') patch.warnings.push('The list of changed files is not available: the folder is not under git.');
     return;
   }
-  const files = await changedFiles(project.root, before, await snapshot(project.root));
-  if (run.mode === 'write') patch.changed_files = files;
+  const after = await snapshot(project.root);
+  const files = await changedFiles(project.root, before, after);
+  if (run.mode === 'write') {
+    patch.changed_files = files;
+    if (memory) Object.assign(patch, await compareFiles(store.home, memory, { committed: after?.head !== before.head }));
+    else if (copyError) patch.warnings.push(`No copy of the files could be made before the task, so its changes cannot be taken back. ${redactSecrets(copyError)}`);
+  }
   else if (files?.length) {
     patch.changed_files = files;
     patch.warnings.push('Files changed during a read-only task. Check whether it was the agent or someone else.');
@@ -140,6 +154,31 @@ function clean(patch) {
     }
   }
   return result;
+}
+
+/** Reports the changed files while the agent works. */
+function watchChanges(root, before, report) {
+  let timer = null;
+  let stopped = false;
+  let work = Promise.resolve();
+  let known = '';
+  const look = async () => {
+    const files = await changedFiles(root, before, await snapshot(root));
+    if (files && files.join('\0') !== known) {
+      known = files.join('\0');
+      report(files);
+    }
+    if (!stopped) next();
+  };
+  const next = () => { timer = setTimeout(() => { work = look().catch(() => {}); }, LOOK_MS); };
+  next();
+  return {
+    async stop() {
+      stopped = true;
+      clearTimeout(timer);
+      await work;
+    },
+  };
 }
 
 /** Collects events and writes them at most once per second. */
@@ -161,6 +200,7 @@ function createFlusher(store, id) {
   };
   return {
     events,
+    note: schedule,
     add(event, state) {
       events.push(event);
       if (events.length > MAX_EVENTS) events.shift();

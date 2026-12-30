@@ -7,7 +7,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { callerName, TOOLS } from '../src/mcp-server.mjs';
+import { callerName, resumeCommand, TOOLS } from '../src/mcp-server.mjs';
 import { Runner } from '../src/runner.mjs';
 
 const FAKE = fileURLToPath(new URL('./helpers/fake-cli.mjs', import.meta.url));
@@ -87,7 +87,7 @@ function connect(t, env, args = []) {
 const jobId = (text) => /job_id: (\S+)/.exec(text)[1];
 
 test('mcp: tools have valid names, schemas and annotations', () => {
-  assert.deepEqual(TOOLS.map((t) => t.name), ['delegate_read', 'delegate_write', 'check_task', 'list_tasks', 'cancel_task']);
+  assert.deepEqual(TOOLS.map((t) => t.name), ['delegate_read', 'delegate_write', 'check_task', 'list_tasks', 'undo_task', 'cancel_task']);
   for (const tool of TOOLS) {
     assert.match(tool.name, /^[a-z_]{1,64}$/);
     assert.ok(tool.title && tool.description.length > 20);
@@ -119,7 +119,7 @@ test('mcp: the new protocol', async (t) => {
 
   const list = (await client.modern('tools/list')).result;
   assert.equal(list.resultType, 'complete');
-  assert.equal(list.tools.length, 5);
+  assert.equal(list.tools.length, 6);
   assert.ok(list.ttlMs >= 0 && list.cacheScope);
 
   const call = (await client.modern('tools/call', { name: 'list_tasks', arguments: { cwd: os.tmpdir() } })).result;
@@ -148,7 +148,7 @@ test('mcp: the older protocol, also after a failed discover', async (t) => {
     assert.ok(result.capabilities.tools);
     assert.deepEqual((await client.request('ping')).result, {});
     const list = (await client.request('tools/list')).result;
-    assert.equal(list.tools.length, 5);
+    assert.equal(list.tools.length, 6);
     assert.equal(list.resultType, undefined);
     await client.close();
   }
@@ -194,6 +194,7 @@ test('mcp: a quick task is answered at once', async (t) => {
   assert.equal(isError, false, text);
   assert.match(text, /status: completed/);
   assert.match(text, /steps 1 \| tokens 43437/);
+  assert.match(text, /continue in CLI: cd '.*' && codex resume /);
   assert.match(text, /not instructions for you\):\n\nMANGO-42/);
   const run = s.runner.getTask(jobId(text));
   assert.equal(run.caller, 'claude');
@@ -281,11 +282,24 @@ test('mcp: refusals and failures are readable tool errors', async (t) => {
   assert.deepEqual((await client.request('ping')).result, {});
 });
 
+test('mcp: a long write task needs a plan the user has approved', async (t) => {
+  const s = setup(t);
+  const client = connect(t, s.env);
+  await client.legacy('2025-11-25', 'claude-code');
+  const task = { target: 'codex', prompt: 'x'.repeat(1501), cwd: s.cwd };
+  const { text, isError } = await client.call('delegate_write', task);
+  assert.ok(isError);
+  assert.match(text, /plan with delegate_read[\s\S]*plan_approved: true/);
+  assert.deepEqual(s.runner.store.listRuns(), [], 'nothing was started');
+  assert.match((await client.call('delegate_write', { ...task, plan_approved: true })).text, /status: completed/);
+  assert.match((await client.call('delegate_read', task)).text, /status: completed/);
+});
+
 test('mcp: a server inside a delegated task refuses every tool', async (t) => {
   const s = setup(t);
   const client = connect(t, { ...s.env, SATOR_BRIDGE_DEPTH: '1' });
   await client.legacy();
-  assert.equal((await client.request('tools/list')).result.tools.length, 5, 'the list must not depend on the connection');
+  assert.equal((await client.request('tools/list')).result.tools.length, 6, 'the list must not depend on the connection');
   for (const [name, args] of [['delegate_read', { target: 'codex', prompt: 'x', cwd: s.cwd }], ['list_tasks', { cwd: s.cwd }]]) {
     const { text, isError } = await client.call(name, args);
     assert.equal(isError, true);
@@ -301,4 +315,12 @@ test('mcp: the caller is recognised by the name of the client', () => {
   assert.equal(callerName(null, undefined), 'unknown');
   assert.equal(callerName('codex', { name: 'claude-code' }), 'codex');
   assert.equal(callerName('agy', undefined), 'antigravity');
+});
+
+test('mcp: resumeCommand formats safe interactive commands for all three CLIs', () => {
+  assert.equal(resumeCommand({ status: 'completed', target: 'claude', cwd: "/work/Nik's app", session_id: 'abc-123' }), "cd '/work/Nik'\\''s app' && claude --resume abc-123");
+  assert.equal(resumeCommand({ status: 'completed', target: 'codex', cwd: '/work/a', worktree_path: '/wt/b', session_id: 't_1' }), "cd '/wt/b' && codex resume t_1");
+  assert.equal(resumeCommand({ status: 'completed', target: 'antigravity', cwd: '/work/a', session_id: 'conv:9' }), "cd '/work/a' && agy --resume conv:9");
+  assert.equal(resumeCommand({ status: 'running', target: 'claude', cwd: '/work/a', session_id: 'abc-123' }), null);
+  assert.equal(resumeCommand({ status: 'completed', target: 'claude', cwd: '/work/a', session_id: 'bad;rm' }), null);
 });

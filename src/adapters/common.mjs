@@ -2,13 +2,66 @@
 import path from 'node:path';
 
 const MAX_SUMMARY = 200;
+const MAX_REMARK = 400;
 
 export function oneLine(text, max = MAX_SUMMARY) {
   const line = String(text ?? '').replace(/\s+/g, ' ').trim();
   return line.length > max ? `${line.slice(0, max - 1)}…` : line;
 }
 
-const ARG_KEYS = ['file_path', 'path', 'Path', 'notebook_path', 'pattern', 'Pattern', 'command', 'Command', 'query', 'Query', 'url', 'Url', 'description'];
+const ARG_KEYS = ['file_path', 'path', 'Path', 'notebook_path', 'pattern', 'Pattern', 'command', 'Command', 'CommandLine', 'query', 'Query', 'url', 'Url', 'description'];
+
+const TOOL_ACTS = [
+  ['edit', /^(edit|multiedit|write|notebookedit|write_file|edit_file|replace_file_content|multi_replace_file_content|write_to_file)$/i],
+  ['read', /^(read|read_file|view_file|view_image)$/i],
+  ['search', /^(grep|glob|ls|list_dir|find_by_name|grep_search|codebase_search|search)$/i],
+  ['web', /web|browser|url/i],
+  ['wait', /^wait$/i],
+  ['run', /^exec$/i],
+];
+// The order matters: "npm test | tail" is a test, "git diff | cat" looks at changes.
+const COMMAND_ACTS = [
+  ['test', /\b(go test|cargo test|swift test|(npm|pnpm|yarn|bun)( run)? test|node --test|pytest|unittest|vitest|jest|playwright test|rspec|phpunit|make test)\b/],
+  ['build', /\b(go (build|vet)|gofmt|cargo (build|check|clippy)|swiftc|swift build|xcodebuild|tsc|eslint|prettier|ruff|(npm|pnpm|yarn|bun) run (build|lint|check)|make)\b/],
+  ['diff', /\bgit\b.*\b(diff|status|log|show|blame)\b/],
+  ['web', /\b(curl|wget)\b/],
+  ['search', /^\W*(rg|grep|find|fd|ls|tree)\b/],
+  ['read', /^\W*(cat|sed -n|head|tail|nl|less|wc|jq)\b/],
+];
+const FILE_NAME = /[^\s'"`;|&<>(){}[\]$*?:=,/]+\.[A-Za-z][A-Za-z0-9]{0,7}(?=$|[\s'"`;|&<>)])/;
+
+/** What a terminal command does, in one word for people, and the file it is about. */
+export function commandAct(command) {
+  const line = oneLine(String(command ?? '').replace(/^\S*sh -l?c\s+/, ''), 2000);
+  const act = COMMAND_ACTS.find(([, pattern]) => pattern.test(line))?.[0] ?? 'run';
+  return { act, on: act === 'read' ? FILE_NAME.exec(line)?.[0] ?? null : null };
+}
+
+/** The same for a tool of the agent. */
+export function toolAct(name, args) {
+  const command = args?.command ?? args?.CommandLine;
+  if (typeof command === 'string') return commandAct(command);
+  const act = TOOL_ACTS.find(([, pattern]) => pattern.test(name ?? ''))?.[0] ?? 'tool';
+  const file = ['file_path', 'notebook_path', 'path', 'Path', 'TargetFile', 'AbsolutePath'].map((k) => args?.[k]).find((v) => typeof v === 'string');
+  return { act, on: (act === 'read' || act === 'edit') && file ? path.basename(file) : null };
+}
+
+/**
+ * Remarks of the agent between its steps. The last message is the answer itself, and only the next step shows
+ * that a message was not the last one, so it waits for that.
+ */
+export function createRemarks(onEvent) {
+  let waiting = null;
+  const say = (text) => { if (text?.trim()) onEvent({ kind: 'say', summary: oneLine(text, MAX_REMARK) }); };
+  return {
+    say,
+    hold(text) { waiting = text; },
+    release() {
+      say(waiting);
+      waiting = null;
+    },
+  };
+}
 
 /** "Read src/a.mjs": the tool name and its main argument, relative to the project. */
 export function toolSummary(name, args, cwd) {

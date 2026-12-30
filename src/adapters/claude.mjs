@@ -1,5 +1,5 @@
 // Claude Code: claude -p with stream-json output.
-import { diagnose, makeTokens, noResult, parseJson, sumTokens, toolSummary } from './common.mjs';
+import { createRemarks, diagnose, makeTokens, noResult, parseJson, sumTokens, toolAct, toolSummary } from './common.mjs';
 import { SECRET_MASKS, secretHomePaths } from './secret-files.mjs';
 
 export const supportsWorktree = true;
@@ -44,6 +44,7 @@ export function createParser({ cwd, onEvent = () => {} } = {}) {
   const s = { session_id: null, actual_model: null, steps: 0 };
   const seenTools = new Set();
   const usageByMessage = new Map();
+  const remarks = createRemarks(onEvent);
   let initModel = null;
   let result = null;
   let apiError = null;
@@ -62,10 +63,12 @@ export function createParser({ cwd, onEvent = () => {} } = {}) {
         if (e.message.id && e.message.usage) usageByMessage.set(e.message.id, e.message.usage);
       }
       for (const block of e.message.content ?? []) {
+        if (block.type === 'text' && !e.parent_tool_use_id) remarks.hold(block.text);
         if (block.type !== 'tool_use' || seenTools.has(block.id)) continue;
         seenTools.add(block.id);
         s.steps++;
-        onEvent({ kind: 'step', summary: toolSummary(block.name, block.input, cwd) });
+        remarks.release();
+        onEvent({ kind: 'step', summary: toolSummary(block.name, block.input, cwd), ...toolAct(block.name, block.input) });
       }
     }
   }

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { ADAPTERS } from './adapters/index.mjs';
 import { oneLine } from './adapters/common.mjs';
-import { dashboardState, installDashboard } from './app.mjs';
+import { appLanguage, appState, buildApp, dashboardState, findSwiftCompiler, installDashboard } from './app.mjs';
 import { bridgeHome, findBinary, loadConfig, TARGETS } from './config.mjs';
 import { childEnv, GuardError } from './guards.mjs';
 import { createLineReader } from './process.mjs';
@@ -96,6 +96,7 @@ function locations(env) {
     skillDir: path.join(home, '.agents', 'skills', NAME),
     claudeSkill: path.join(claudeDir, 'skills', NAME),
     agyCache: path.join(home, '.gemini', 'antigravity-cli', 'mcp', NAME),
+    appDir: path.join(home, 'Applications'),
   };
 }
 
@@ -405,9 +406,8 @@ async function connectedAgents(ctx, { dryRun }) {
 }
 
 /** The link belongs to Claude Code, the skill itself is shared and goes with the last agent. */
-async function removeSkill(ctx, { dryRun, log }) {
+function removeSkill(ctx, { connected, dryRun, log }) {
   const plan = planSkill(ctx);
-  const connected = await connectedAgents(ctx, { dryRun });
   if (!connected.includes('claude') && plan.linked && plan.linkStat.isSymbolicLink()) {
     log(`Skill: ${dryRun ? 'the link would be removed' : 'the link is removed'} (${plan.link})`);
     if (!dryRun) fs.rmSync(plan.link);
@@ -418,6 +418,42 @@ async function removeSkill(ctx, { dryRun, log }) {
   if (plan.current !== readText(SKILL)) backup(plan.file, ctx); // edited by the user or older
   fs.rmSync(plan.file);
   if (!fs.readdirSync(ctx.where.skillDir).length) fs.rmdirSync(ctx.where.skillDir);
+}
+
+async function installApp(ctx, { dryRun, log, findCompiler = findSwiftCompiler, build = buildApp }) {
+  const lang = appLanguage(ctx.env);
+  const { state, target } = appState({ home: ctx.home, dir: ctx.where.appDir, lang, node: ctx.node });
+  if (state === 'foreign') {
+    log(`Mac app: ${target} belongs to another program, left alone. Open in browser with: sator-bridge dashboard`);
+    return;
+  }
+  const compiler = await findCompiler();
+  if (!compiler) {
+    log('Mac app: Swift compiler not found, skipped. Open in browser with: sator-bridge dashboard');
+    return;
+  }
+  if (state === 'current') {
+    log(`Mac app: up to date (${target})`);
+    return;
+  }
+  if (dryRun) {
+    log(`Mac app: would be ${state === 'missing' ? 'built' : 'updated'} (${target})`);
+    return;
+  }
+  try {
+    await build({ home: ctx.home, dir: ctx.where.appDir, lang, node: ctx.node, compiler });
+    log(`Mac app: ${target}`);
+  } catch (err) {
+    log(`Mac app: could not build (${oneLine(err.message, 200)}). Open in browser with: sator-bridge dashboard`);
+  }
+}
+
+function removeApp(ctx, { connected, dryRun, log }) {
+  if (connected.length) return;
+  const { state, target } = appState({ home: ctx.home, dir: ctx.where.appDir, lang: appLanguage(ctx.env), node: ctx.node });
+  if (state === 'missing' || state === 'foreign') return;
+  log(`Mac app: ${dryRun ? 'would be ' : ''}removed (${target})`);
+  if (!dryRun) fs.rmSync(target, { recursive: true, force: true });
 }
 
 // --- commands ---
@@ -455,7 +491,7 @@ async function apply({ target, title, ctx, log, act, isDone }) {
   log(`${title}: done.`);
 }
 
-export async function setup({ env = process.env, only, dryRun = false, log = console.log } = {}) {
+export async function setup({ env = process.env, only, dryRun = false, app = process.platform === 'darwin', findCompiler, build, log = console.log } = {}) {
   if (/[\\/]_npx[\\/]/.test(BIN)) throw new GuardError('bad_input', 'This copy was started by npx and will be deleted. Clone the repository first and run setup from there.');
   const ctx = createContext({ env, only });
   let ok = await forEachAgent(ctx, log, async (target, title) => {
@@ -476,6 +512,7 @@ export async function setup({ env = process.env, only, dryRun = false, log = con
   });
   ok = installSkill(ctx, { dryRun, log }) && ok;
   if (!dryRun) log(`Dashboard: ${installDashboard(ctx.home)}`);
+  if (app) await installApp(ctx, { dryRun, log, findCompiler, build });
   log(dryRun ? 'Nothing was changed (--dry-run).' : 'Restart the open chats of the agents so that they see the bridge.');
   return ok;
 }
@@ -493,7 +530,9 @@ export async function uninstall({ env = process.env, only, dryRun = false, log =
     if (dryRun) return;
     await apply({ target, title, ctx, log, act: () => WRITERS[target].remove(ctx), isDone: (entry) => entry === null });
   });
-  await removeSkill(ctx, { dryRun, log });
+  const connected = await connectedAgents(ctx, { dryRun });
+  removeSkill(ctx, { connected, dryRun, log });
+  removeApp(ctx, { connected, dryRun, log });
   log(dryRun ? 'Nothing was changed (--dry-run).' : `The history and the backups stay in ${ctx.home}`);
   return ok;
 }

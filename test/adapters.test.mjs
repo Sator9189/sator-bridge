@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ADAPTERS, withPreamble } from '../src/adapters/index.mjs';
+import { commandAct, toolAct } from '../src/adapters/common.mjs';
 import { profileArgs, sessionFolder } from '../src/adapters/codex.mjs';
 import { findSecretFiles } from '../src/adapters/secret-files.mjs';
 
@@ -15,7 +16,8 @@ function parse(target, source, exit = OK) {
   const events = [];
   const parser = ADAPTERS[target].createParser({ cwd: '/work/probe', onEvent: (e) => events.push(e) });
   for (const line of lines) if (line) parser.onLine(line);
-  return { ...parser.finish(exit), events };
+  const result = parser.finish(exit);
+  return { ...result, events: events.filter((e) => e.kind === 'step'), remarks: events.filter((e) => e.kind === 'say').map((e) => e.summary) };
 }
 const command = (target, options) => ADAPTERS[target].buildCommand({
   mode: 'read', cwd: '/work/probe', model: null, prompt: 'PROMPT', timeoutSec: 60, useWorktree: false, ...options,
@@ -45,6 +47,8 @@ test('commands: no bypass flags, the bridge is off, the prompt is hidden where p
   assert.ok(agy.includes('--no-server') && agy.includes('plan') && agy.some((a) => a.includes('mcp(sator-bridge/*)')));
   assert.ok(command('claude', { mode: 'write', useWorktree: true, jobId: 'j1' }).args.join(' ').includes('--worktree sator-j1 '));
   assert.match(withPreamble('X', { mode: 'read' }), /read-only[\s\S]*Task:\nX$/);
+  assert.match(withPreamble('X', { mode: 'write', target: 'antigravity' }), /terminal commands/);
+  assert.doesNotMatch(withPreamble('X', { mode: 'write', target: 'codex' }), /terminal commands/);
 });
 
 test('commands: every CLI gets rules against reading secrets', (t) => {
@@ -212,7 +216,12 @@ test('antigravity: failures', () => {
   assert.equal(parse('antigravity', 'agy-error-model', { ...OK, exitCode: 1 }).error_code, 'model');
   const denied = parse('antigravity', 'agy-error-mcp-denied-empty');
   assert.equal(denied.error_code, 'denied');
-  assert.match(denied.error, /McpTool/);
+  assert.match(denied.error, /stub_server\/probe_ping[\s\S]*nobody can confirm/);
+  const step = { step_index: 7, step_type: 'tool', tool_name: 'run_command', state: 'ERROR', tool_info: { parameters: { CommandLine: 'git status --short' }, error: { message: 'permission check failed for unsandboxed "git status --short": user denied permission to run command' } } };
+  const command = parse('antigravity', [{ event: 'step_update', step_update: step }, { event: 'result', result: { status: 'SUCCESS', response: '', denied_actions: [{ action: 'command', display_name: 'Bash' }] } }]);
+  assert.equal(command.error_code, 'denied');
+  assert.match(command.error, /run_command git status --short/);
+  assert.equal(command.events[0].summary, 'run_command git status --short');
   const answered = parse('antigravity', [{ event: 'result', result: { status: 'SUCCESS', response: 'done', denied_actions: [{ action: 'command' }] } }]);
   assert.equal(answered.error, null);
   assert.match(answered.warnings[0], /command/);
@@ -226,4 +235,29 @@ test('parsers ignore noise and unexpected shapes', () => {
     '{"event":"result"}', '{"type":"item.completed","item":{"type":"file_change"}}',
   ];
   for (const target of Object.keys(ADAPTERS)) assert.ok(parse(target, noise).error, target);
+});
+
+test('steps in plain words: what a command or a tool does', () => {
+  const act = (command) => Object.values(commandAct(command)).filter(Boolean).join(' ');
+  assert.equal(act(`/bin/zsh -lc "sed -n '137,333p' internal/guard/guard.go"`), 'read guard.go');
+  assert.equal(act("/bin/zsh -lc 'cat na-proverku/PRIEMKA-0.3.4.md b.go'"), 'read PRIEMKA-0.3.4.md');
+  assert.equal(act('rg -n "func .*Step" internal'), 'search');
+  assert.equal(act('export GOCACHE=/tmp/x; go test -race ./... | tail -5'), 'test');
+  assert.equal(act('node --test scripts/test-panel.mjs'), 'test');
+  assert.equal(act('CGO_ENABLED=0 go build -o /dev/null ./cmd'), 'build');
+  assert.equal(act('git diff --stat; git status --short'), 'diff');
+  assert.equal(act('mkdir -p out'), 'run');
+  assert.deepEqual(toolAct('write_file', { Path: '/work/src/a.js' }), { act: 'edit', on: 'a.js' });
+  assert.deepEqual(toolAct('run_command', { CommandLine: 'npm test' }), { act: 'test', on: null });
+  assert.equal(toolAct('wait', { cell_id: 1 }).act, 'wait');
+  assert.deepEqual(toolAct(undefined, null), { act: 'tool', on: null });
+});
+
+test('remarks of the agent are shown, its answer is not repeated among them', () => {
+  assert.deepEqual(parse('codex', 'codex-write').remarks, ['Проверю файлы и запишу результат.']);
+  assert.deepEqual(parse('claude', 'claude-write').remarks, []);
+  assert.deepEqual(parse('antigravity', 'agy-write').remarks, []);
+  const text = (id, ...content) => ({ type: 'assistant', message: { id, content } });
+  const read = { type: 'tool_use', id: 't1', name: 'Read', input: { file_path: 'a.js' } };
+  assert.deepEqual(parse('claude', [text('m1', { type: 'text', text: 'Сначала прочитаю a.js.' }), text('m2', read), text('m3', { type: 'text', text: 'Готово' })]).remarks, ['Сначала прочитаю a.js.']);
 });

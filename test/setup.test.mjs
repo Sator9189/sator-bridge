@@ -52,7 +52,7 @@ function makeHome(t, { real = false } = {}) {
   write('.codex/config.toml', CODEX_CONFIG);
   write('.gemini/config/mcp_config.json', JSON.stringify({ extra: 1, mcpServers: { other: { command: 'npx', args: ['-y'], env: { A: 'b' } } } }));
   const lines = [];
-  return { home, env, write, read, json: (name) => JSON.parse(read(name)), options: { env, log: (l) => lines.push(l) }, output: () => lines.splice(0).join('\n') };
+  return { home, env, write, read, json: (name) => JSON.parse(read(name)), options: { env, app: false, log: (l) => lines.push(l) }, output: () => lines.splice(0).join('\n') };
 }
 
 const rowsByName = async (options) => Object.fromEntries((await doctor(options)).map((r) => [r.name, r]));
@@ -229,6 +229,46 @@ test('uninstall --only: the link goes with Claude Code, the skill with the last 
   assert.ok(fs.existsSync(skill), 'Antigravity still uses it');
   await uninstall({ ...h.options, only: ['antigravity'] });
   assert.equal(fs.existsSync(skill), false);
+});
+
+test('setup and uninstall: manages the Mac app cleanly with --dry-run, --only and missing Swift', async (t) => {
+  const h = makeHome(t);
+  const bundle = path.join(h.home, 'Applications', 'SATOR BRIDGE.app');
+  const fakeBuild = async ({ home, dir, lang, node }) => {
+    const { infoPlist } = await import('../src/app.mjs');
+    fs.mkdirSync(path.join(dir, 'SATOR BRIDGE.app/Contents/MacOS'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'SATOR BRIDGE.app/Contents/Info.plist'), infoPlist({ home, lang, node }));
+    const bin = path.join(dir, 'SATOR BRIDGE.app/Contents/MacOS/dashboard');
+    fs.writeFileSync(bin, 'bin');
+    const future = new Date(Date.now() + 60_000);
+    fs.utimesSync(bin, future, future);
+    return path.join(dir, 'SATOR BRIDGE.app');
+  };
+
+  assert.equal(await setup({ ...h.options, app: true, findCompiler: async () => null, build: fakeBuild }), true);
+  assert.match(h.output(), /Swift compiler not found[\s\S]*sator-bridge dashboard/);
+  assert.equal(fs.existsSync(bundle), false);
+
+  assert.equal(await setup({ ...h.options, app: true, dryRun: true, findCompiler: async () => '/usr/bin/swiftc', build: fakeBuild }), true);
+  assert.match(h.output(), /Mac app: would be built/);
+  assert.equal(fs.existsSync(bundle), false);
+
+  assert.equal(await setup({ ...h.options, app: true, findCompiler: async () => '/usr/bin/swiftc', build: fakeBuild }), true);
+  assert.match(h.output(), /Mac app: .*SATOR BRIDGE\.app/);
+  assert.equal(fs.existsSync(bundle), true);
+
+  assert.equal(await setup({ ...h.options, app: true, findCompiler: async () => '/usr/bin/swiftc', build: fakeBuild }), true);
+  assert.match(h.output(), /Mac app: up to date/);
+
+  await uninstall({ ...h.options, only: ['codex'] });
+  assert.equal(fs.existsSync(bundle), true, 'other agents still use the app');
+
+  await uninstall({ ...h.options, dryRun: true });
+  assert.match(h.output(), /Mac app: would be removed/);
+  assert.equal(fs.existsSync(bundle), true);
+
+  await uninstall(h.options);
+  assert.equal(fs.existsSync(bundle), false);
 });
 
 test('doctor: an old copy of the page is noticed, --live leaves no trace in the history', async (t) => {

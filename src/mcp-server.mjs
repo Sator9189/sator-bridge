@@ -22,6 +22,7 @@ const INSTRUCTIONS = [
   'Delegates a task to another coding agent on this computer: Claude Code, Codex or Antigravity.',
   'The other agent does not see this conversation, so put everything it needs into the prompt: the goal, file paths, constraints and the expected form of the answer.',
   'Use delegate_read for analysis and review, delegate_write only when files must be changed.',
+  'A big change goes in stages: first delegate_read for a short plan, show it to the user, and only after their yes delegate_write, two or three points at a time.',
   'If a task is still running, call check_task with its job_id. Every task spends the plan limits of the user, so do not delegate what you can easily do yourself.',
 ].join(' ');
 
@@ -47,10 +48,11 @@ export const TOOLS = [
   {
     name: 'delegate_write',
     title: 'Delegate a task that changes files',
-    description: 'Ask another agent (claude, codex, antigravity) to change files in a project folder. Only one such task per project at a time. Returns its answer and the list of changed files, or a job_id when it needs more time.',
+    description: 'Ask another agent (claude, codex, antigravity) to change files in a project folder. Only one such task per project at a time. Antigravity can edit files but usually cannot run terminal commands such as tests: give tasks that need them to codex. For a big change first get a plan with delegate_read, show it to the user and wait for their yes, then send two or three points at a time and report after each part. Returns its answer and the list of changed files, or a job_id when it needs more time.',
     inputSchema: schema({
       ...delegateProperties,
       use_worktree: { type: 'boolean', description: 'Work in a separate git worktree instead of the project folder (claude and codex only). The changes stay there until someone merges them.' },
+      plan_approved: { type: 'boolean', description: 'Needed for a long prompt. Set it to true only when the user has seen the plan of this change and said yes to it.' },
     }, ['target', 'prompt', 'cwd']),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
   },
@@ -75,6 +77,13 @@ export const TOOLS = [
       target: { type: 'string', enum: [...TARGETS] },
     }, ['cwd']),
     annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: 'undo_task',
+    title: 'Take back the changes of a task',
+    description: 'Put the files a finished delegate_write task has changed back to how they were before it. Use it only when the user asks. Edits made before the task stay. It refuses when one of these files was changed later.',
+    inputSchema: schema({ job_id: JOB_ID, redo: { type: 'boolean', description: 'Put the changes in again after they were taken back.' } }, ['job_id']),
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
   },
   {
     name: 'cancel_task',
@@ -114,6 +123,22 @@ export function callerName(explicit, clientInfo) {
 
 // --- text for the model ---
 
+const ACTS = { read: 'reads', search: 'searches the project', edit: 'edits', diff: 'looks at the changes', test: 'runs tests', build: 'builds and checks', web: 'looks on the web', run: 'runs a command', wait: 'waits for a command', tool: 'uses a tool' };
+const RESUME_CLI = { claude: 'claude --resume', codex: 'codex resume', antigravity: 'agy --resume' };
+const MAX_LISTED = 40;
+const shellQuote = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
+
+export function resumeCommand(run) {
+  if (!isFinished(run) || !RESUME_CLI[run.target] || !/^[\w.:-]+$/.test(run.session_id ?? '')) return null;
+  const folder = run.worktree_path ?? run.cwd;
+  return folder ? `cd ${shellQuote(folder)} && ${RESUME_CLI[run.target]} ${run.session_id}` : null;
+}
+
+/** Prompts longer than this are big tasks: the user should see a plan before files change. */
+const MAX_UNPLANNED_CHARS = 1500;
+const NEEDS_PLAN = 'This is a big change, so nothing was started. First ask for a plan with delegate_read: which files change, how, in which order, what may break. '
+  + 'Show the plan to the user in short plain words and wait for their yes. Then call delegate_write with plan_approved: true for the first two or three points, with the agreed plan in the prompt, and report the result before the next part.';
+
 function describeRun(run, recordFile) {
   const facts = [`${run.target}`, run.mode];
   if (run.actual_model) facts.push(`model ${run.actual_model}`);
@@ -123,15 +148,26 @@ function describeRun(run, recordFile) {
   const lines = [`status: ${run.status}`, `job_id: ${run.job_id}`, facts.join(' | ')];
 
   if (!isFinished(run)) {
-    const last = run.events.at(-1)?.summary;
-    if (last) lines.push(`last step: ${last}`);
+    const step = run.events.findLast((e) => e.kind === 'step');
+    const said = run.events.findLast((e) => e.kind === 'say')?.summary;
+    if (step) lines.push(`now: ${step.act ? `${ACTS[step.act]}${step.on ? ` ${step.on}` : ''}` : step.summary}, running for ${Math.round((Date.now() - Date.parse(run.started_at)) / 1000)} s`);
+    if (said) lines.push(`${run.target} says: ${said}`);
+    if (run.changed_files?.length) lines.push(`changed so far: ${run.changed_files.slice(0, MAX_LISTED).join(', ')}`);
+    lines.push('Tell the user in one short sentence what is going on.');
     lines.push(`The task is still running. Call check_task with job_id "${run.job_id}" to get the answer. Do not start the same task again.`);
     return lines.join('\n');
   }
   if (run.error) lines.push(`error: ${run.error}`);
   for (const warning of run.warnings ?? []) lines.push(`warning: ${warning}`);
   if (run.worktree_path) lines.push(`worktree: ${run.worktree_path}`);
-  if (run.changed_files) lines.push(run.changed_files.length ? `changed files:\n${run.changed_files.map((f) => `- ${f}`).join('\n')}` : 'changed files: none');
+  if (run.changed_files) {
+    const stat = new Map((run.diff_stat ?? []).map((s) => [s.file, s.added === null ? ' (binary)' : ` (+${s.added} -${s.removed})`]));
+    lines.push(run.changed_files.length ? `changed files:\n${run.changed_files.map((f) => `- ${f}${stat.get(f) ?? ''}`).join('\n')}` : 'changed files: none');
+  }
+  if (run.undone_at) lines.push('The changes of this task were taken back later.');
+  else if (run.undo && !run.undo.committed) lines.push('Only the changes of this task: field "diff" of the record. The user can take them back in the app, or you with undo_task when they ask.');
+  const resume = resumeCommand(run);
+  if (resume) lines.push(`continue in CLI: ${resume}`);
   if (run.response) {
     const long = run.response.length > MAX_ANSWER_CHARS;
     const title = run.error ? `What ${run.target} wrote before the task failed, not a finished answer` : `Answer of ${run.target}`;
@@ -165,7 +201,8 @@ async function callTool(tool, input, { env, caller, signal }) {
     switch (tool.name) {
       case 'delegate_read':
       case 'delegate_write': {
-        const { wait_sec, ...task } = args;
+        const { wait_sec, plan_approved, ...task } = args;
+        if (tool.name === 'delegate_write' && !plan_approved && task.prompt.length > MAX_UNPLANNED_CHARS) throw new GuardError('needs_plan', NEEDS_PLAN);
         const run = await runner.startTask({ ...task, caller, mode: tool.name === 'delegate_write' ? 'write' : 'read' });
         return await showRun(run.job_id, wait_sec);
       }
@@ -173,6 +210,10 @@ async function callTool(tool, input, { env, caller, signal }) {
         return await showRun(args.job_id, args.wait_sec);
       case 'list_tasks':
         return text(describeList(await runner.listTasks(args)));
+      case 'undo_task': {
+        const files = await runner.undoTask(args.job_id, { redo: args.redo });
+        return text(`${args.redo ? 'Put in again' : 'Taken back'}:\n${files.map((f) => `- ${f}`).join('\n')}`);
+      }
       default: {
         const { run, cancelled } = await runner.cancelTask(args.job_id, args.reason);
         return text(cancelled ? `${run.job_id} is cancelled.` : `${run.job_id} was not cancelled, its status is ${run.status}.`);

@@ -104,6 +104,9 @@ test('worker: changed files are listed for git and explained without it', async 
   const run = await s.runner.waitForTask(job_id, 20);
   assert.equal(run.status, 'completed', run.error);
   assert.deepEqual(run.changed_files, ['new file.txt']);
+  assert.deepEqual(run.diff_stat, [{ file: 'new file.txt', added: 1, removed: 0 }]);
+  assert.deepEqual(await s.runner.undoTask(job_id), ['new file.txt']);
+  assert.deepEqual(fs.readdirSync(s.cwd).sort(), ['.git', 'mine.txt', 'old.txt']);
   await until(() => fs.readdirSync(path.join(s.home, 'locks')).length === 0);
 
   const plain = setup(t, 'write');

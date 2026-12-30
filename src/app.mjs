@@ -11,10 +11,12 @@ import { atomicWrite } from './store.mjs';
 const exec = promisify(execFile);
 const source = (name) => fileURLToPath(new URL(`../${name}`, import.meta.url));
 const BUNDLE_ID = 'local.sator-bridge.dashboard';
-const { version } = JSON.parse(fs.readFileSync(source('package.json'), 'utf8'));
+const packageVersion = () => JSON.parse(fs.readFileSync(source('package.json'), 'utf8')).version;
 
 const NAME = 'SATOR BRIDGE';
+export const APP_BUNDLE = `${NAME}.app`;
 const LANGUAGES = ['en', 'ru'];
+const SWIFT_SOURCES = ['macapp/main.swift', 'macapp/notch.swift'];
 
 const PAGE_FILES = [['index.html', 'dashboard.html'], ['app.js', 'app.js'], ['styles.css', 'styles.css']];
 const pageFile = (name) => fs.readFileSync(source(`dashboard/${name}`), 'utf8');
@@ -42,7 +44,7 @@ const xml = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 export function infoPlist({ home, lang, node = process.execPath }) {
   const values = {
     CFBundleIdentifier: BUNDLE_ID, CFBundleName: NAME, CFBundleDisplayName: NAME, CFBundleExecutable: 'dashboard', CFBundleIconFile: 'icon',
-    CFBundlePackageType: 'APPL', CFBundleShortVersionString: version, CFBundleDevelopmentRegion: lang, LSMinimumSystemVersion: '12.0', BridgeHome: home, BridgeLanguage: lang,
+    CFBundlePackageType: 'APPL', CFBundleShortVersionString: packageVersion(), CFBundleDevelopmentRegion: lang, LSMinimumSystemVersion: '12.0', BridgeHome: home, BridgeLanguage: lang,
     BridgeNode: node, BridgeScript: source('bin/sator-bridge.mjs'), // the button Stop runs "cancel"
   };
   const rows = Object.entries(values).map(([k, v]) => `  <key>${k}</key><string>${xml(v)}</string>`).join('\n');
@@ -55,15 +57,35 @@ ${rows}
 `;
 }
 
+export const findSwiftCompiler = () => exec('/usr/bin/xcrun', ['--find', 'swiftc']).then((r) => r.stdout.trim() || null, () => null);
+
+export function appLanguage(env = process.env) {
+  const tag = String(env.LC_ALL || env.LC_MESSAGES || env.LANG || '').toLowerCase();
+  return tag.startsWith('ru') ? 'ru' : 'en';
+}
+
+/** Whether dir holds our current Mac app: 'missing', 'foreign', 'old' or 'current'. */
+export function appState({ home, dir = path.join(os.homedir(), 'Applications'), lang = 'en', node = process.execPath }) {
+  const target = path.join(path.resolve(dir), APP_BUNDLE);
+  if (!fs.existsSync(target)) return { state: 'missing', target };
+  const plist = readOr(path.join(target, 'Contents/Info.plist'));
+  if (!plist.includes(BUNDLE_ID)) return { state: 'foreign', target };
+  const binary = path.join(target, 'Contents/MacOS/dashboard');
+  if (plist !== infoPlist({ home, lang, node }) || !fs.existsSync(binary)) return { state: 'old', target };
+  const builtAt = fs.statSync(binary).mtimeMs;
+  const newestSource = Math.max(...SWIFT_SOURCES.map((f) => fs.statSync(source(f)).mtimeMs));
+  return { state: builtAt >= newestSource ? 'current' : 'old', target };
+}
+
 /** Builds the app on this Mac, so it needs no download and no developer signature. Returns its path. */
-export async function buildApp({ home, dir = path.join(os.homedir(), 'Applications'), lang = 'en', node = process.execPath }) {
+export async function buildApp({ home, dir = path.join(os.homedir(), 'Applications'), lang = 'en', node = process.execPath, compiler } = {}) {
   if (process.platform !== 'darwin') throw new GuardError('bad_input', 'The app is for macOS only. Use: sator-bridge dashboard');
   if (!LANGUAGES.includes(lang)) throw new GuardError('bad_input', `--lang must be one of: ${LANGUAGES.join(', ')}.`);
-  const compiler = await exec('/usr/bin/xcrun', ['--find', 'swiftc']).then((r) => r.stdout.trim(), () => null);
-  if (!compiler) throw new GuardError('bad_input', 'The Swift compiler is missing. Install it with "xcode-select --install", or use: sator-bridge dashboard');
+  const swiftc = compiler === undefined ? await findSwiftCompiler() : compiler;
+  if (!swiftc) throw new GuardError('bad_input', 'The Swift compiler is missing. Install it with "xcode-select --install", or use: sator-bridge dashboard');
 
   const folder = path.resolve(dir);
-  const target = path.join(folder, `${NAME}.app`);
+  const target = path.join(folder, APP_BUNDLE);
   if (fs.existsSync(target) && !readOr(path.join(target, 'Contents/Info.plist')).includes(BUNDLE_ID)) {
     throw new GuardError('bad_input', `${target} is another program, choose a different folder with --dir.`);
   }
@@ -78,7 +100,7 @@ export async function buildApp({ home, dir = path.join(os.homedir(), 'Applicatio
     for (const d of [path.dirname(binary), path.join(contents, 'Resources'), icons]) fs.mkdirSync(d, { recursive: true });
     fs.writeFileSync(path.join(contents, 'Info.plist'), infoPlist({ home, lang, node }));
     const arch = process.arch === 'arm64' ? 'arm64' : 'x86_64';
-    await exec('/usr/bin/xcrun', ['--sdk', 'macosx', 'swiftc', '-O', '-target', `${arch}-apple-macosx12.0`, source('macapp/main.swift'), '-o', binary]);
+    await exec('/usr/bin/xcrun', ['--sdk', 'macosx', 'swiftc', '-O', '-target', `${arch}-apple-macosx12.0`, ...SWIFT_SOURCES.map(source), '-o', binary]);
     await exec(binary, ['--make-icon', icons]);
     await exec('/usr/bin/iconutil', ['-c', 'icns', icons, '-o', path.join(contents, 'Resources', 'icon.icns')]);
     await exec('/usr/bin/codesign', ['--force', '--sign', '-', bundle]);
