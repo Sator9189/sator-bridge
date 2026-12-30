@@ -12,7 +12,7 @@ const PS_LINE = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+\s+\S+\s+\d+\s+[\d:]+\s+\d+)\s+
 export function processTable() {
   let out;
   try {
-    out = execFileSync('/bin/ps', ['-axww', '-o', 'pid=,ppid=,pgid=,lstart=,command='], {
+    out = execFileSync('/bin/ps', ['-Aww', '-o', 'pid=,ppid=,pgid=,lstart=,command='], {
       env: { TZ: 'UTC', LC_ALL: 'C' }, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
     });
   } catch {
