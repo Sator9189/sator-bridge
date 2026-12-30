@@ -1,12 +1,38 @@
 {
   "name": "sator-bridge",
-  "version": "0.0.0",
-  "private": true,
-  "description": "Local bridge that lets Claude Code, Codex and Antigravity delegate tasks to each other through their official CLIs.",
+  "version": "1.0.0",
+  "description": "Zero-dependency local MCP bridge between Claude Code, Codex and Antigravity CLIs, with a native macOS menu bar and camera-notch monitor.",
+  "author": {
+    "name": "SATOR",
+    "url": "https://github.com/Sator9189"
+  },
   "type": "module",
-  "bin": { "sator-bridge": "./bin/sator-bridge.mjs" },
-  "engines": { "node": ">=22" },
-  "scripts": { "test": "node --test \"test/*.test.mjs\"" },
+  "bin": {
+    "sator-bridge": "./bin/sator-bridge.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\""
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Sator9189/sator-bridge.git"
+  },
+  "homepage": "https://github.com/Sator9189/sator-bridge#readme",
+  "bugs": {
+    "url": "https://github.com/Sator9189/sator-bridge/issues"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "claude-code",
+    "codex",
+    "antigravity",
+    "ai-agents",
+    "macos"
+  ],
   "license": "MIT",
   "dependencies": {}
 }

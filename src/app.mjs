@@ -44,7 +44,8 @@ const xml = (text) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
 export function infoPlist({ home, lang, node = process.execPath }) {
   const values = {
     CFBundleIdentifier: BUNDLE_ID, CFBundleName: NAME, CFBundleDisplayName: NAME, CFBundleExecutable: 'dashboard', CFBundleIconFile: 'icon',
-    CFBundlePackageType: 'APPL', CFBundleShortVersionString: packageVersion(), CFBundleDevelopmentRegion: lang, LSMinimumSystemVersion: '12.0', BridgeHome: home, BridgeLanguage: lang,
+    CFBundlePackageType: 'APPL', CFBundleShortVersionString: packageVersion(), CFBundleDevelopmentRegion: lang, LSMinimumSystemVersion: '12.0',
+    NSHumanReadableCopyright: 'Copyright © 2026 SATOR (github.com/Sator9189)', BridgeHome: home, BridgeLanguage: lang,
     BridgeNode: node, BridgeScript: source('bin/sator-bridge.mjs'), // the button Stop runs "cancel"
   };
   const rows = Object.entries(values).map(([k, v]) => `  <key>${k}</key><string>${xml(v)}</string>`).join('\n');

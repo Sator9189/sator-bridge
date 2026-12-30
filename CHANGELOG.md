@@ -1,28 +1,26 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 (2026-12-29)
 
-- Repository scaffold.
-- Recorded sanitized CLI output fixtures for Claude Code, Codex and Antigravity.
-- Added configuration loading and CLI discovery.
-- Added the run store: atomic records, dashboard state, totals, rotation and cross-process locks.
-- Added adapters for Claude Code, Codex and Antigravity with common telemetry and error diagnosis.
-- Added background workers: tasks survive the chat that started them, can be cancelled from anywhere and stop on a timeout.
-- Added safety rules: loop protection, one writer per project, clean environment, masked secrets, checked secret protection for Codex.
-- Added the commands `run`, `check`, `list` and `cancel`.
-- Added the MCP server with the tools `delegate_read`, `delegate_write`, `check_task`, `list_tasks` and `cancel_task`, for both generations of the protocol.
-- Fixed: a task could be reported as failed while its agent kept working, when the bridge failed to note the PID of the worker.
-- Fixed: an agent kept running without supervision when its worker was killed right after the start. An agent now starts only after its PID is stored.
-- Fixed: the unmasked prompt could stay on disk after an early death of the worker.
-- Fixed: `--caller agy` slipped past the check for self calls; git variables of a surrounding hook could point the bridge at another repository.
-- Claude Code and Antigravity now get rules against reading secret files too, not only Codex.
-- Added `doctor`: versions, logins, connection and secret protection of every agent, with `--live` for a real short request.
-- Added `setup` and `uninstall`: connect the bridge to all three agents and remove it again, with backups, `--dry-run` and `--only`.
-- Added the shared skill `skill/SKILL.md`.
-- Added the live dashboard: agents and the traffic between them, usage by agent and day, task list with filters and full records. `dashboard` opens it in the browser, `app` builds it as a Mac app. No server, no network.
-- Redesigned the dashboard as SATOR BRIDGE: the agents stand on an arch, tasks fly along it. The Mac app now lives in the menu bar with a card of the latest numbers, has an optional tab at the edge of the screen, messages about finished tasks and a start at login. The number of runs per direction and the filter by mode are gone.
-- Fixed after an audit: `uninstall` no longer drops sections of other projects from the Codex settings when their names hold brackets, a failed task shows its reason before the unfinished text, parallel tasks in worktrees know their own copy, `uninstall --only` cleans up the skill, `doctor --live` leaves the history alone, and the card of the Mac app closes on a click in its window.
-- Agents can no longer be sent to write into start-up, settings and skill folders, and Antigravity does not see secret files in the root of a project or behind links.
-- Fixed: Codex could read key files outside the folder where the task started: in the root of the repository, in the original project of a worktree and in other projects. They are now hidden in the whole home folder. The logins and settings of the agents are closed as well, and so is a bridge folder moved with `SATOR_BRIDGE_HOME`.
-- `list_tasks` needs the project folder and shows only its tasks, so an agent does not come across other projects.
-- The Mac app can stop a running task (the second click confirms) and show its files in Finder. Tasks that change files carry a label, an arrow points at the agent at work, the chart names its colours, the arch is lower and a failure is told once, now in plain English too.
+### MCP bridge and CLI
+
+- Local 3-way delegation between **Claude Code**, **Codex** and **Antigravity** over their official CLIs (`claude -p`, `codex exec`, `agy -p`), with zero npm dependencies on Node.js 22+.
+- Stdio MCP server supporting both protocol generations (`2026-07-28` with `server/discover` and `2024-11-05`..`2025-11-25` with `initialize`), exposing `delegate_read`, `delegate_write`, `check_task`, `list_tasks`, `undo_task` and `cancel_task`.
+- Detached background worker per task: long tasks survive when the calling chat closes, can be inspected or collected from any chat, and stop cleanly with their entire process tree on timeout or `cancel_task`.
+- Interactive follow-up: every completed run records the CLI session ID and provides a ready `continue in CLI` command (`claude --resume`, `codex resume`, `agy --resume`) in both the tool output and the dashboard inspector.
+- CLI commands: `doctor` (with `--live`), `setup` and `uninstall` (with config backups, `--dry-run` and `--only`), `run`, `check`, `list`, `cancel`, `diff`, `undo`, `dashboard` and `app`.
+- Shared agent skill (`skill/SKILL.md`) installed automatically during `setup`.
+
+### Safety and undo
+
+- Read-only delegation (`delegate_read`) by default; `delegate_write` requires an explicit tool call and refuses prompts longer than 1,500 characters unless `plan_approved: true` is set after user approval.
+- Three independent loop guards: child CLIs run without the bridge enabled, an environment depth marker blocks nested calls, and ancestor PID inspection catches subshells that strip environment variables.
+- One writer per project root (`realpath` lock), with optional isolated `git worktree` execution for Claude Code and Codex (`use_worktree: true`).
+- Paid API keys (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_API_KEY`) are stripped from child environments by default so runs use existing CLI subscriptions unless explicitly enabled in `config.json`.
+- Secret protection: OS-level sandbox rules hide secret files across the home folder for Codex (verified by a preflight probe before every run); tool-level deny rules cover Claude Code and Antigravity; known token formats are redacted before records hit disk (`0700` / `0600`).
+- Task-scoped undo (`src/undo.mjs`): snapshots working tree files into `~/.sator-bridge/undo/` before a write task without touching the project's `.git` objects or index, shows the task's exact diff, and reverts (or reapplies) its edits while refusing to overwrite files modified afterwards.
+
+### Live dashboard and macOS app
+
+- Offline local dashboard (`dashboard/`, `file://` with `<script>` data wrappers, strict CSP `default-src 'none'`, English and Russian UI): live agent arch, active steps in plain words, token breakdown (fresh vs cached), 7-day chart, project/agent/status filters, task diff viewer, Undo, Stop and Continue in CLI buttons.
+- Native macOS app (`macapp/main.swift`, `macapp/notch.swift`) compiled locally with `swiftc` during `setup` (or via `sator-bridge app`): camera-notch status panel, menu bar icon with popover card, optional screen-edge tab, completion notifications and launch-at-login toggle.
